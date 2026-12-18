@@ -1,6 +1,6 @@
-// shots.js — deterministic staged states for screenshots (?shot=battle|map|deckbuild|victory).
+// shots.js — deterministic staged states for screenshots (?shot=battle|map|deckbuild|ends).
 // Each stage is a real game state built with the same logic a player reaches mid-run:
-// a boss duel in progress, a half-climbed campaign map, a reward choice, a finished run.
+// a boss duel in progress, a half-climbed campaign map, a reward choice, both endings.
 
 import { createRun, startBattle, makeRng } from './battle.js';
 
@@ -49,10 +49,9 @@ function stageBattle() {
   battle.discard = [{ id: 'tide-lash', up: true }, { id: 'pyre-brand', up: false },
     { id: 'undertow', up: false }, { id: 'thorn-strike', up: false }];
   battle.log = [
-    'Tide Lash+ hits for 15. Enemy Exposed 2 (takes +50%).',
     'Pyre Brand hits for 8. Enemy gains 3 Burn (now 3).',
-    'The Ashen Regent: ▲ +3 Strength.',
-    'Briar Wall+: +14 Block. Tide → Ember surge is armed.',
+    'Briar Wall+: +14 Block.',
+    'Tide → Ember surge armed: play Ember for +5.',
   ];
   return { screen: 'battle', run, battle };
 }
@@ -77,18 +76,18 @@ function stageDeckbuild() {
   };
 }
 
-function stageVictory() {
+function stageEnds() {
   const run = midRun();
   run.hp = 31; run.gold = 248;
   run.cleared = ['n1', 'n2a', 'n3', 'n4', 'n5b', 'n6', 'n7a', 'n8', 'n9', 'n10', 'n11'];
   run.ledger.push(
     { node: 'Execution Yard', enemy: 'Court Executioner', result: 'WON', turns: 7 },
-    { node: 'First attempt vs The Ashen Regent', enemy: '—', result: 'DEFEAT', turns: 6 },
+    { node: 'First attempt · Throne', enemy: 'The Ashen Regent', result: 'DEFEAT', turns: 6 },
     { node: 'BOSS · The Ashen Regent', enemy: 'The Ashen Regent', result: 'WON', turns: 9 },
   );
   run.relics = ['ember-heart', 'ashen-blade', 'thorn-crown', 'combo-locket'];
   run.stats = { turns: 57, damageDealt: 934, cardsPlayed: 131, duelsWon: 10, goldEarned: 812 };
-  return { screen: 'victory', run };
+  return { screen: 'ends', run };
 }
 
 export function stageShot(name) {
@@ -96,7 +95,8 @@ export function stageShot(name) {
     case 'battle': return stageBattle();
     case 'map': return stageMap();
     case 'deckbuild': return stageDeckbuild();
-    case 'victory': return stageVictory();
+    case 'ends': return stageEnds();
+    case 'victory': return stageEnds();
     default: return null;
   }
 }

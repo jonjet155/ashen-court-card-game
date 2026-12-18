@@ -2,7 +2,7 @@
 // translates clicks/keys into battle.js calls, persists the saved build, plays sfx.
 
 import {
-  createRun, startBattle, playCard, endTurn, settleVictory, settleDefeat,
+  createRun, startBattle, playCard, endTurn, settleVictory, settleDefeat, riseAgain,
   applyRest, applySmithUpgrade, shopStock, buyShopItem, gainRelic, makeRng,
 } from './battle.js';
 import { NODE_BY_ID, availableNodes } from './campaign.js';
@@ -24,7 +24,7 @@ let state = {
   menuOpen: false, toast: null, muted: false, hasSave: !!saved,
 };
 
-// Screenshot staging: ?shot=battle|map|deckbuild|victory renders a fixed real state.
+// Screenshot staging: ?shot=battle|map|deckbuild|ends renders a fixed real state.
 const staged = params.get('shot') ? stageShot(params.get('shot')) : null;
 if (staged) state = { ...state, ...staged, menuOpen: false, toast: null };
 
@@ -47,6 +47,7 @@ function newRun() {
 function enterNode(nodeId) {
   const node = NODE_BY_ID[nodeId];
   if (!node || !availableNodes(state.run).some((n) => n.id === nodeId)) return;
+  if (state.run.hp <= 0) riseAgain(state.run); // a saved fall rises before the retry
   state.pendingNode = nodeId;
   sfx.click();
   if (node.kind === 'rest') { state.screen = 'rest'; }
@@ -68,8 +69,7 @@ function finishBattleIfOver() {
   setTimeout(() => {
     if (battle.over === 'lost') {
       settleDefeat(run, battle);
-      clearSavedBuild();
-      state.hasSave = false;
+      persist(); // the fall stays in the ledger; Rise again retries the duel
       state.screen = 'defeat';
     } else {
       const reward = settleVictory(run, battle, rng);
@@ -138,6 +138,12 @@ const actions = {
     state.screen = 'map'; persist(); draw();
   },
   'to-map': () => { state.screen = 'map'; state.menuOpen = false; draw(); },
+  'ends': () => { state.screen = 'ends'; state.menuOpen = false; sfx.click(); draw(); },
+  'rise-again': () => {
+    riseAgain(state.run);
+    state.screen = 'map'; persist(); sfx.deal(); draw();
+    toast('You rise again at full health. The ledger keeps the fall.');
+  },
   'menu': () => { state.menuOpen = true; draw(); },
   'menu-close': () => { state.menuOpen = false; draw(); },
   'mute': () => { setMuted(!isMuted()); state.muted = isMuted(); draw(); },

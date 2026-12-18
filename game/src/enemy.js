@@ -48,6 +48,32 @@ export function telegraphIntent(enemyId, turnIndex, enemyHp, enemyMaxHp) {
   return { ...raw, phase2: !!phase2 };
 }
 
+/**
+ * The enemy's hand, scouted: the next two intents are face-up cards the player can
+ * read (name, suit, cost, value) before committing; the rest of the hand stays
+ * face-down. These are the exact cards the enemy plays on the coming turns.
+ */
+const INTENT_CARD = {
+  attack: { name: 'Ashen Strike', suit: 'ember', cost: 1, label: 'DMG' },
+  multi:  { name: 'Flurry of Ash', suit: 'ember', cost: 2, label: 'DMG' },
+  block:  { name: 'Court Guard', suit: 'thorn', cost: 1, label: 'BLOCK' },
+  buff:   { name: 'Court Edict', suit: 'gilt', cost: 2, label: 'STR' },
+  debuff: { name: 'Withering Decree', suit: 'thorn', cost: 1, label: 'WEAKEN' },
+  burn:   { name: 'Cinder Brand', suit: 'ember', cost: 1, label: 'BURN' },
+};
+
+export function intentCard(intent, strength = 0, when = 'NEXT') {
+  const meta = INTENT_CARD[intent.kind];
+  let headline; let text;
+  if (intent.kind === 'attack') { headline = `${intent.amt + strength}`; text = `Deal ${intent.amt + strength} to you.`; }
+  else if (intent.kind === 'multi') { headline = `${intent.hits}×${intent.amt + strength}`; text = `${intent.amt + strength} damage, ${intent.hits} times.`; }
+  else if (intent.kind === 'block') { headline = `${intent.amt}`; text = `Gain ${intent.amt} Block.`; }
+  else if (intent.kind === 'buff') { headline = `+${intent.amt}`; text = `Gain +${intent.amt} Strength.`; }
+  else if (intent.kind === 'debuff') { headline = `${intent.amt}`; text = `Weaken you ${intent.amt}.`; }
+  else { headline = `${intent.amt}`; text = `Apply ${intent.amt} Burn to you.`; }
+  return { ...meta, headline, text, when };
+}
+
 export function describeIntent(intent, strength = 0) {
   const meta = INTENT_META[intent.kind];
   if (intent.kind === 'attack') return `${meta.icon} Attack ${intent.amt + strength}`;

@@ -3,7 +3,7 @@
 // and the same functions are exercised headlessly in tests.
 
 import { starterDeck, resolveCard, rollRewardCards, rollRelic, RELIC_BY_ID } from './cards.js';
-import { ENEMIES, telegraphIntent, describeIntent } from './enemy.js';
+import { ENEMIES, telegraphIntent, describeIntent, intentCard } from './enemy.js';
 import { NODE_BY_ID } from './campaign.js';
 
 /** Deterministic RNG (mulberry32) so ?seed= and screenshot staging are reproducible. */
@@ -67,6 +67,15 @@ export function startBattle(run, nodeId, rng) {
 
 export function currentIntent(battle) {
   return telegraphIntent(battle.enemyId, battle.intentIndex, battle.enemyHp, battle.enemyMaxHp);
+}
+
+/** Two face-up cards from the enemy's hand: what it plays next turn, and the turn after. */
+export function revealedEnemyCards(battle) {
+  return [0, 1].map((offset) => intentCard(
+    telegraphIntent(battle.enemyId, battle.intentIndex + offset, battle.enemyHp, battle.enemyMaxHp),
+    battle.enemyStrength,
+    offset === 0 ? 'NEXT' : 'THEN',
+  ));
 }
 
 export function drawCards(run, battle, count, rng) {
@@ -271,7 +280,16 @@ export function settleVictory(run, battle, rng) {
 
 export function settleDefeat(run, battle) {
   const node = NODE_BY_ID[battle.nodeId];
-  run.ledger.push({ node: node.label, enemy: ENEMIES[battle.enemyId].name, result: 'LOST', turns: battle.turn });
+  run.ledger.push({ node: node.label, enemy: ENEMIES[battle.enemyId].name, result: 'DEFEAT', turns: battle.turn });
+}
+
+/**
+ * Rise again after a fall: health restored, the node stays uncleared, and the
+ * ledger keeps the DEFEAT — a finished climb can hold both endings.
+ */
+export function riseAgain(run) {
+  run.hp = run.maxHp;
+  return run;
 }
 
 /** Non-duel nodes. Each returns a human-readable outcome line for the ledger/log. */

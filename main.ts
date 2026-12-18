@@ -1,7 +1,8 @@
 // ASHEN COURT — a campaign deckbuilder played in the browser. You build a deck card by card
 // as you fight your way across a campaign map, facing courtly enemies in turn-based card
-// battles; the screenshots in screenshots/ show a battle, the title and map, deckbuilding,
-// and victory (the first by name is the cover).
+// battles against a scouted enemy hand; the screenshots in screenshots/ show a battle,
+// the title and map, deckbuilding, and both endings — defeat beside victory (the first
+// by name is the cover).
 //
 // The game itself is the static site under game/ (game/index.html plus its styles and ES
 // modules — no build step, no network needed). This file is only the hand-in step: running

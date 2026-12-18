@@ -14,8 +14,9 @@ Entry for the make.fun competition: https://make.fun/c/best-card-game-20261218-0
 
 - Each turn you draw 5 cards and get 3 energy. Click a card (or press `1`–`6`) to play
   it; press `E` / Enter or **END TURN** to let the enemy act.
-- The enemy's next move is always **telegraphed** above its portrait — attack, flurry,
-  block, strength, weaken or burn — so every hand is a counter-play decision.
+- The enemy's hand is **scouted**: its next two cards lie face-up beside its portrait
+  (name, suit, cost and value readable — `NEXT` and `THEN`), the rest face-down.
+  Every hand you play is a counter-play decision against cards you can see coming.
 - **Four suit schools**, told apart by shape as well as colour:
   Ember ▲ (red, damage + Burn), Tide ● (blue, draw + Expose),
   Thorn ◆ (green, Block + Weaken), Gilt ★ (gold, energy + gold).
@@ -26,6 +27,8 @@ Entry for the make.fun competition: https://make.fun/c/best-card-game-20261218-0
 - Win a duel to draft 1 of 3 reward cards; elites and the boss also grant a relic.
   Branching map nodes offer rest (heal), a smith (upgrade a card to its `+` version)
   and a shop. The boss enrages below half health with a second intent pattern.
+- Fall in a duel and the ledger records the **DEFEAT**; **Rise again** retries that
+  duel at full health, so a finished climb can hold both endings side by side.
 - Your campaign, deck and relics **save automatically** (localStorage) — Continue
   resumes the exact build. Procedural WebAudio sound, no downloads, fully offline.
 
@@ -37,7 +40,7 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts   # builds the judge dossier
 ```
 
 Screenshot staging (deterministic): `?shot=battle`, `?shot=map`, `?shot=deckbuild`,
-`?shot=victory` — see `shots.json`.
+`?shot=ends` (both endings: the recorded DEFEAT beside the VICTORY) — see `shots.json`.
 
 ## Source layout
 
