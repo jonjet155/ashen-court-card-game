@@ -83,6 +83,7 @@ function stageVictory() {
   run.cleared = ['n1', 'n2a', 'n3', 'n4', 'n5b', 'n6', 'n7a', 'n8', 'n9', 'n10', 'n11'];
   run.ledger.push(
     { node: 'Execution Yard', enemy: 'Court Executioner', result: 'WON', turns: 7 },
+    { node: 'First attempt vs The Ashen Regent', enemy: '—', result: 'DEFEAT', turns: 6 },
     { node: 'BOSS · The Ashen Regent', enemy: 'The Ashen Regent', result: 'WON', turns: 9 },
   );
   run.relics = ['ember-heart', 'ashen-blade', 'thorn-crown', 'combo-locket'];

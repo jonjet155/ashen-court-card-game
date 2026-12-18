@@ -37,10 +37,9 @@ export function cardHTML(entry, { size = '', key = null, disabled = false, actio
     <div class="art">${suitIcon(card.suit, size === 'big' ? 62 : 50)}
       <div><div class="big-num">${headline}</div>
       <div style="font-size:12px;font-weight:900;letter-spacing:2px;text-align:center">${headlineLabel}</div></div></div>
-    <div class="ctype">${suit.name} · ${card.type}</div>
+    <div class="ctype${key ? ' has-key' : ''}">${suit.name} · ${card.type}${key ? `<span class="key">${key}</span>` : ''}</div>
     <div class="ctext">${esc(card.text)}</div>
-    <div class="combo-hint">Combo: different suit +3.</div>
-    ${key ? `<span class="key">${key}</span>` : ''}
+    <div class="card-foot"><div class="combo-hint">Combo: different suit +3.</div></div>
   </${tag}>`;
 }
 
@@ -188,7 +187,14 @@ export function showBattleScreen(state) {
         <div class="enemy-name">${esc(enemy.name)}</div>
         <div class="enemy-title">${esc(enemy.title)}${intent.phase2 ? ' · ENRAGED PHASE' : ''}</div>
         <div class="intent ${intentCls}"><small>NEXT</small> ${esc(describeIntent(intent, battle.enemyStrength))}</div>
-        <div class="${battle.shakeEnemy ? 'shake' : ''}">${portraitSVG(enemy.portrait, enemy.hue)}</div>
+        <div class="enemy-stage">
+          <div class="${battle.shakeEnemy ? 'shake' : ''}">${portraitSVG(enemy.portrait, enemy.hue)}</div>
+          <div class="enemy-hand">
+            <div class="enemy-fan">${[-22, -11, 0, 11, 22].map((deg, i) =>
+              `<span class="back-card" style="transform:translateX(${(i - 2) * 27}px) translateY(${Math.abs(i - 2) * 7}px) rotate(${deg}deg)"></span>`).join('')}</div>
+            <div class="enemy-hand-label">${enemy.name.includes('Regent') ? "Regent's hand" : `${esc(enemy.name)}'s hand`}</div>
+          </div>
+        </div>
         ${floatersHTML(battle, 'enemy')}
         ${hpBar(battle.enemyHp, battle.enemyMaxHp)}
         <div class="status-row">${statusChips(battle)}</div>
@@ -329,7 +335,7 @@ export function showSmithScreen(state) {
 
 function ledgerHTML(run) {
   const rows = run.ledger.map((entry) => {
-    const cls = entry.result === 'WON' ? 'won' : entry.result === 'LOST' ? 'lost' : 'other';
+    const cls = entry.result === 'WON' ? 'won' : (entry.result === 'LOST' || entry.result === 'DEFEAT') ? 'lost' : 'other';
     return `<tr><td>${esc(entry.node)}</td><td style="color:var(--muted)">${esc(entry.enemy)}</td>
       <td class="res ${cls}">${esc(entry.result)}</td></tr>`;
   }).join('');

@@ -61,7 +61,8 @@ h1.title { font-size: 76px; letter-spacing: 6px; line-height: .95; color: var(--
 
 /* ---------- cards ---------- */
 .hand { display: flex; gap: 10px; justify-content: center; align-items: flex-end; }
-.card { width: 164px; height: 240px; border-radius: 14px; position: relative; text-align: left;
+.card { width: 172px; height: 240px; border-radius: 14px; position: relative; text-align: left;
+  display: flex; flex-direction: column;
   background: linear-gradient(180deg, #f7ecd2, #e8d5a8); color: #221a0c; border: 3px solid #0b0e16;
   box-shadow: 0 10px 22px rgba(0,0,0,.55); padding: 0; overflow: hidden; flex: none;
   transition: transform .14s ease, box-shadow .14s ease; animation: dealIn .45s ease both; }
@@ -71,7 +72,7 @@ h1.title { font-size: 76px; letter-spacing: 6px; line-height: .95; color: var(--
 @keyframes dealIn { from { transform: translateY(70px) rotate(4deg); opacity: 0; } to { transform: none; opacity: 1; } }
 button.card:hover:not(:disabled) { transform: translateY(-18px) scale(1.045); box-shadow: 0 22px 34px rgba(0,0,0,.6); z-index: 3; }
 .card:disabled { filter: saturate(.35) brightness(.75); cursor: not-allowed; }
-.card .head { padding: 8px 11px 6px; color: #fff; display: flex; align-items: flex-start; gap: 7px; min-height: 56px; }
+.card .head { padding: 7px 11px 5px; color: #fff; display: flex; align-items: flex-start; gap: 7px; min-height: 54px; }
 .card.ember .head { background: linear-gradient(135deg, #c22e18, #7a1e10); }
 .card.tide .head { background: linear-gradient(135deg, #1273b8, #0d4a73); }
 .card.thorn .head { background: linear-gradient(135deg, #1d9d55, #14532d); }
@@ -79,17 +80,21 @@ button.card:hover:not(:disabled) { transform: translateY(-18px) scale(1.045); bo
 .card .cname { min-width: 0; overflow-wrap: break-word; font-size: 17.5px; font-weight: 900; line-height: 1.08; flex: 1; text-shadow: 0 1px 2px rgba(0,0,0,.5); }
 .card .cost { width: 40px; height: 40px; flex: none; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff3c4, var(--gold) 65%, #b97e10);
   border: 3px solid #0b0e16; color: #241a04; font-size: 23px; font-weight: 900; display: flex; align-items: center; justify-content: center; }
-.card .art { height: 62px; display: flex; align-items: center; justify-content: center; gap: 10px;
+.card .art { height: 54px; display: flex; align-items: center; justify-content: center; gap: 10px;
   background: radial-gradient(120px 60px at 50% 50%, rgba(255,255,255,.65), rgba(255,255,255,0)); }
 .card .art .big-num { font-size: 46px; font-weight: 900; line-height: 1; }
 .card.ember .big-num { color: #b02a14; } .card.tide .big-num { color: #0d5a8f; }
 .card.thorn .big-num { color: #14713c; } .card.gilt .big-num { color: #8a6108; }
-.card .ctype { text-align: center; font-size: 13px; font-weight: 900; letter-spacing: 2.5px; text-transform: uppercase;
-  border-top: 2px solid rgba(34,26,12,.25); border-bottom: 2px solid rgba(34,26,12,.25); padding: 3px 0; }
-.card .ctext { padding: 8px 12px 3px; font-size: 16px; line-height: 1.26; font-weight: 600; min-height: 50px; }
-.card .combo-hint { padding: 0 12px; font-size: 12.5px; white-space: nowrap; font-style: italic; color: #6b5518; }
-.card .key { position: absolute; right: 8px; bottom: 7px; font-size: 12.5px; font-weight: 900; color: #8a7648;
-  border: 1.5px solid #b39b5e; border-radius: 5px; padding: 0 6px; }
+.card .ctype { position: relative; text-align: center; font-size: 12px; font-weight: 900; letter-spacing: 2px; text-transform: uppercase;
+  white-space: nowrap;
+  border-top: 2px solid rgba(34,26,12,.25); border-bottom: 2px solid rgba(34,26,12,.25); padding: 2px 0; }
+.card .ctype.has-key { padding-right: 30px; letter-spacing: 1.2px; }
+.card .ctext { padding: 7px 12px 2px; font-size: 15.5px; line-height: 1.24; font-weight: 600; flex: 1; }
+.card .card-foot { padding: 2px 10px 9px; }
+.card .combo-hint { font-size: 11.5px; white-space: nowrap; font-style: italic; color: #6b5518; }
+.card.big .combo-hint { font-size: 12.5px; }
+.card .key { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); font-size: 12px; font-weight: 900; color: #8a7648;
+  background: #f7ecd2; border: 1.5px solid #b39b5e; border-radius: 5px; padding: 0 5px; line-height: 1.35; }
 .card.big { width: 204px; height: 292px; }
 .card.big .cname { font-size: 19.5px; } .card.big .ctext { font-size: 18.5px; min-height: 80px; }
 .card.big .art { height: 92px; } .card.big .big-num { font-size: 56px; }
@@ -104,7 +109,20 @@ button.card:hover:not(:disabled) { transform: translateY(-18px) scale(1.045); bo
 .fighter .portrait { width: 100%; height: auto; }
 .player-box .portrait { height: 192px; width: auto; display: block; margin: 0 auto; }
 .enemy-box { align-items: center; text-align: center; }
-.enemy-box .portrait { height: 230px; width: auto; filter: drop-shadow(0 14px 22px rgba(0,0,0,.6)); }
+.enemy-box .portrait { height: 216px; width: auto; filter: drop-shadow(0 14px 22px rgba(0,0,0,.6)); }
+.enemy-stage { display: flex; align-items: flex-end; justify-content: center; gap: 20px; }
+.enemy-hand { width: 176px; text-align: center; padding-bottom: 4px; }
+.enemy-fan { position: relative; height: 104px; }
+.back-card { position: absolute; left: 50%; bottom: 16px; width: 56px; height: 80px; margin-left: -28px;
+  border-radius: 8px; border: 2.5px solid var(--gold); transform-origin: 50% 92%;
+  background:
+    repeating-linear-gradient(45deg, rgba(255,201,60,.22) 0 2px, transparent 2px 9px),
+    repeating-linear-gradient(-45deg, rgba(255,201,60,.22) 0 2px, transparent 2px 9px),
+    linear-gradient(160deg, #4a1630, #24102e 70%);
+  box-shadow: inset 0 0 0 3px #1a0b22, inset 0 0 0 5px rgba(255,201,60,.55), 0 8px 16px rgba(0,0,0,.55); }
+.back-card::after { content: '♜'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-size: 30px; color: var(--gold); text-shadow: 0 2px 6px rgba(0,0,0,.8); }
+.enemy-hand-label { font-size: 13.5px; letter-spacing: 2px; font-weight: 900; color: var(--muted); text-transform: uppercase; }
 .enemy-name { font-size: 31px; font-weight: 900; letter-spacing: 1px; line-height: 1; }
 .enemy-title { font-size: 16.5px; color: var(--gold); font-style: italic; }
 .intent { display: inline-flex; align-items: center; gap: 9px; font-size: 21px; font-weight: 900;
@@ -193,11 +211,12 @@ button.card:hover:not(:disabled) { transform: translateY(-18px) scale(1.045); bo
 .deck-grid { display: flex; flex-wrap: wrap; gap: 6px; align-content: flex-start; }
 .upgrade-compare { display: flex; align-items: center; gap: 12px; justify-content: center; }
 .upgrade-compare .arrow { font-size: 34px; color: var(--gold); font-weight: 900; }
-.card.small { width: 138px; height: 172px; animation: none; }
-.card.small .cname { font-size: 15px; } .card.small .ctext { font-size: 12.5px; min-height: 40px; padding: 6px 9px 2px; }
-.card.small .head { min-height: 50px; padding: 7px 9px 5px; } .card.small .cost { width: 31px; height: 31px; font-size: 18px; }
-.card.small .art { height: 44px; } .card.small .big-num { font-size: 34px; }
-.card.small .combo-hint { display: none; }
+.card.small { width: 138px; height: 188px; animation: none; }
+.card.small .cname { font-size: 15px; } .card.small .ctext { font-size: 12.5px; line-height: 1.22; padding: 6px 9px 4px; }
+.card.small .head { min-height: 48px; padding: 7px 9px 5px; } .card.small .cost { width: 31px; height: 31px; font-size: 18px; }
+.card.small .art { height: 42px; } .card.small .big-num { font-size: 34px; }
+.card.small .ctype { font-size: 11px; letter-spacing: 1.5px; }
+.card.small .card-foot { display: none; }
 .shop-row { display: flex; gap: 18px; justify-content: center; align-items: stretch; }
 .shop-item { display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .price { font-size: 19px; font-weight: 900; color: var(--gold); }
