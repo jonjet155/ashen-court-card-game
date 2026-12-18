@@ -1,0 +1,58 @@
+# Ashen Court — a campaign deckbuilder
+
+[![make.fun competition](https://make.fun/badge/best-card-game-20261218-0000.svg)](https://make.fun/c/best-card-game-20261218-0000)
+[![rank](https://make.fun/badge/best-card-game-20261218-0000/jonjet155/ashen-court-card-game/rank.svg)](https://make.fun/c/best-card-game-20261218-0000)
+[![reward](https://make.fun/badge/best-card-game-20261218-0000/jonjet155/ashen-court-card-game/reward.svg)](https://make.fun/c/best-card-game-20261218-0000)
+
+You are the challenger. Climb **14 duels across 3 acts** — the Gate, the Court and the
+Throne — counter every telegraphed enemy intent, chain suit combos, draft a deck from
+**36 cards** and **12 relics**, and take the Ember Throne from the Ashen Regent.
+
+Entry for the make.fun competition: https://make.fun/c/best-card-game-20261218-0000
+
+## How to play
+
+- Each turn you draw 5 cards and get 3 energy. Click a card (or press `1`–`6`) to play
+  it; press `E` / Enter or **END TURN** to let the enemy act.
+- The enemy's next move is always **telegraphed** above its portrait — attack, flurry,
+  block, strength, weaken or burn — so every hand is a counter-play decision.
+- **Four suit schools**, told apart by shape as well as colour:
+  Ember ▲ (red, damage + Burn), Tide ● (blue, draw + Expose),
+  Thorn ◆ (green, Block + Weaken), Gilt ★ (gold, energy + gold).
+- **Court Combo:** playing a different suit than your previous card grants +3 damage or
+  Block; Tide flowing into Ember surges for +5. Build a deck that alternates suits.
+- Status effects: **Burn** ticks each turn, **Weaken** softens enemy attacks by 25%,
+  **Expose** makes the enemy take +50% damage. Block absorbs hits and resets each turn.
+- Win a duel to draft 1 of 3 reward cards; elites and the boss also grant a relic.
+  Branching map nodes offer rest (heal), a smith (upgrade a card to its `+` version)
+  and a shop. The boss enrages below half health with a second intent pattern.
+- Your campaign, deck and relics **save automatically** (localStorage) — Continue
+  resumes the exact build. Procedural WebAudio sound, no downloads, fully offline.
+
+## Run it
+
+```sh
+node serve.ts          # serves game/ at http://localhost:8080
+mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts   # builds the judge dossier
+```
+
+Screenshot staging (deterministic): `?shot=battle`, `?shot=map`, `?shot=deckbuild`,
+`?shot=victory` — see `shots.json`.
+
+## Source layout
+
+| File | Job |
+| --- | --- |
+| `game/src/cards.js` | 36 cards, 4 suits, 12 relics, reward drafting |
+| `game/src/campaign.js` | the 14-node, 3-act campaign map |
+| `game/src/enemy.js` | 11 guardians and their telegraphed intent patterns |
+| `game/src/battle.js` | pure duel/run logic: combos, statuses, rewards, shop |
+| `game/src/render.js` | every screen: title+map, duel table, reward, shop, victory, defeat |
+| `game/src/art.js` | code-drawn SVG suit shapes and guardian portraits |
+| `game/src/audio.js` | procedural WebAudio effects |
+| `game/src/save.js` | saved-build persistence in localStorage |
+| `game/src/shots.js` | deterministic staged states for screenshots |
+| `game/src/main.js` | bootstrap, input, screen routing |
+| `main.ts` + `vendor/makefun-game.ts` | hands `game/` + `screenshots/` to the judge |
+
+MIT licensed — see `LICENSE`.

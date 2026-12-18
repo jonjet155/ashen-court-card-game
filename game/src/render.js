@@ -1,0 +1,429 @@
+// render.js — every screen as DOM: title + campaign map, the duel table, reward /
+// deckbuilding, shop, rest, smith, victory and defeat. Pure presentation: it reads
+// state and calls the action callbacks main.js provides; it never mutates the run.
+
+import { SUITS, resolveCard, RELIC_BY_ID } from './cards.js';
+import { NODES, NODE_BY_ID, MAX_COL, actForColumn, nodeState } from './campaign.js';
+import { ENEMIES, describeIntent } from './enemy.js';
+import { currentIntent } from './battle.js';
+import { suitIcon, portraitSVG, courtCrest } from './art.js';
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function hpBar(hp, maxHp, cls = '') {
+  const pct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
+  return `<div class="hpbar ${cls}"><div class="fill" style="width:${pct}%"></div>
+    <div class="hptext">♥ ${hp} / ${maxHp} HP</div></div>`;
+}
+
+function relicRow(run) {
+  if (!run.relics.length) return '<span style="color:var(--muted);font-size:15px">No relics yet — fell an elite.</span>';
+  return `<div class="relic-row">${run.relics.map((id) => {
+    const r = RELIC_BY_ID[id];
+    return `<span class="relic" title="${esc(r.text)}">${r.icon} ${esc(r.name)}</span>`;
+  }).join('')}</div>`;
+}
+
+/** One playable card. Cost orb, suit shape, headline number, rules text, combo hint. */
+export function cardHTML(entry, { size = '', key = null, disabled = false, action = null } = {}) {
+  const card = resolveCard(entry);
+  const suit = SUITS[card.suit];
+  const headline = card.dmg ? card.dmg : card.block ? card.block : card.draw ? `+${card.draw}` : '✦';
+  const headlineLabel = card.dmg ? 'DMG' : card.block ? 'BLOCK' : card.draw ? 'DRAW' : '';
+  const tag = action ? 'button' : 'div';
+  return `<${tag} class="card ${card.suit} ${size}" ${action ? `data-action="${action}"` : ''}
+    ${disabled ? 'disabled' : ''} aria-label="${esc(card.name)}, cost ${card.cost}, ${esc(card.text)}">
+    <div class="head"><div class="cname">${esc(card.name)}</div><div class="cost">${card.cost}</div></div>
+    <div class="art">${suitIcon(card.suit, size === 'big' ? 62 : 50)}
+      <div><div class="big-num">${headline}</div>
+      <div style="font-size:12px;font-weight:900;letter-spacing:2px;text-align:center">${headlineLabel}</div></div></div>
+    <div class="ctype">${suit.name} · ${card.type}</div>
+    <div class="ctext">${esc(card.text)}</div>
+    <div class="combo-hint">Combo: different suit +3.</div>
+    ${key ? `<span class="key">${key}</span>` : ''}
+  </${tag}>`;
+}
+
+function miniCardHTML(entry) {
+  const card = resolveCard(entry);
+  return `<span class="mini-card">${suitIcon(card.suit, 20)}<span class="mc-cost">${card.cost}</span>${esc(card.name)}</span>`;
+}
+
+function hudHTML(state, where) {
+  const { run } = state;
+  return `<div class="hud">
+    <div class="brand">${courtCrest(30)} ASHEN COURT</div>
+    <div class="where">${esc(where)}</div>
+    <div class="spacer"></div>
+    <div class="stat">♥ <b>${run.hp}/${run.maxHp}</b></div>
+    <div class="stat">◉ <b>${run.gold}</b> gold</div>
+    <div class="stat">▭ <b>${run.deck.length}</b> cards</div>
+    <div class="stat">✦ <b>${run.relics.length}</b> relics</div>
+    <button class="icon-btn" data-action="mute" title="Toggle sound">${state.muted ? '✕ ♪' : '♪'}</button>
+    <button class="icon-btn" data-action="menu" title="Menu (Esc)">☰ Menu</button>
+  </div>`;
+}
+
+/* ---------------- title screen + campaign map ---------------- */
+
+const NODE_GLYPH = { battle: '⚔', elite: '♛', boss: '♜', rest: '♨', smith: '⚒', shop: '◉' };
+
+function mapHTML(run) {
+  const pos = (node) => ({
+    x: 6 + (node.col / MAX_COL) * 88,
+    y: node.row === 0 ? (NODES.some((n) => n.col === node.col && n.row === 1) ? 30 : 52) : 75,
+  });
+  let lines = '';
+  for (let col = 0; col < MAX_COL; col++) {
+    for (const a of NODES.filter((n) => n.col === col)) {
+      for (const b of NODES.filter((n) => n.col === col + 1)) {
+        const pa = pos(a); const pb = pos(b);
+        const lit = run.cleared.includes(a.id);
+        lines += `<line x1="${pa.x}%" y1="${pa.y}%" x2="${pb.x}%" y2="${pb.y}%"
+          stroke="${lit ? '#ffc93c' : '#39466e'}" stroke-width="${lit ? 3.5 : 2}" stroke-dasharray="${lit ? '' : '5 5'}"/>`;
+      }
+    }
+  }
+  const bands = [[0, 3, 'ACT I · THE GATE'], [4, 7, 'ACT II · THE COURT'], [8, 10, 'ACT III · THE THRONE']]
+    .map(([from, to, label]) => {
+      const left = 6 + (from / MAX_COL) * 88 - 4.4;
+      const width = ((to - from) / MAX_COL) * 88 + 8.8;
+      return `<div class="act-band" style="left:${left}%;width:${width}%"><span>${label}</span></div>`;
+    }).join('');
+  const nodes = NODES.map((node) => {
+    const st = nodeState(run, node);
+    const p = pos(node);
+    const enemy = node.enemy ? ENEMIES[node.enemy] : null;
+    const label = enemy ? enemy.name : node.label.split('·')[0].trim();
+    const sub = node.kind === 'elite' ? 'ELITE' : node.kind === 'boss' ? 'BOSS'
+      : node.kind === 'battle' ? `${enemy.hp} HP` : node.label.split('·')[1]?.trim() || '';
+    return `<button class="map-node ${st} ${node.kind}" style="left:${p.x}%;top:${p.y}%"
+      data-action="node" data-id="${node.id}" ${st !== 'available' ? 'disabled' : ''}
+      title="${esc(node.label)}">
+      ${st === 'cleared' ? '<span class="tick">✓</span>' : ''}
+      <span class="glyph">${NODE_GLYPH[node.kind]}</span>${esc(label)}<br><small>${esc(sub)}</small>
+    </button>`;
+  }).join('');
+  return `<div class="map-wrap">${bands}<svg class="map-lines">${lines}</svg>${nodes}</div>`;
+}
+
+export function showTitleAndMap(state) {
+  const { run } = state;
+  const cleared = run.cleared.length;
+  const suitBlurbs = Object.entries(SUITS).map(([id, s]) =>
+    `<div class="suit-blurb">${suitIcon(id, 34)}<div><b style="color:${s.color}">${s.name}</b><br>${s.motto}</div></div>`).join('');
+  return `<div class="stage">
+    <div class="title-row">
+      <div>
+        <h1 class="title">ASHEN<br>COURT</h1>
+        <p class="subtitle">You are the challenger. Climb 14 duels, counter every telegraphed intent,
+        chain suit combos, and take the Ember Throne from the Regent.</p>
+        <div class="howto">${suitBlurbs}</div>
+      </div>
+      <div class="panel saved-panel">
+        <h3>${state.hasSave ? 'SAVED BUILD' : 'YOUR BUILD'}</h3>
+        <div class="row"><span>Progress</span><b>${cleared} / 14 nodes cleared</b></div>
+        <div class="row"><span>Health</span><b>♥ ${run.hp} / ${run.maxHp}</b></div>
+        <div class="row"><span>Gold</span><b>◉ ${run.gold}</b></div>
+        <div class="row"><span>Deck</span><b>${run.deck.length} cards (${run.deck.filter((d) => d.up).length} upgraded)</b></div>
+        ${relicRow(run)}
+        <div class="saved-actions">
+          <button class="btn" data-action="continue">${cleared ? '▶ Continue climb' : '▶ Begin the climb'}</button>
+          <button class="btn ghost" data-action="new-run">↻ New run</button>
+        </div>
+        <p style="font-size:14px;color:var(--muted)">Pick a glowing node. Keys 1–5 play cards, E ends turn, Esc opens the menu. Progress saves automatically.</p>
+      </div>
+    </div>
+    ${mapHTML(run)}
+  </div>`;
+}
+
+/* ---------------- the duel table ---------------- */
+
+function statusChips(battle) {
+  const chips = [];
+  if (battle.enemyBlock > 0) chips.push(`<span class="chip block">▣ Block ${battle.enemyBlock}</span>`);
+  if (battle.burn > 0) chips.push(`<span class="chip burn">♨ Burn ${battle.burn}</span>`);
+  if (battle.weaken > 0) chips.push(`<span class="chip weaken">▼ Weaken ${battle.weaken}</span>`);
+  if (battle.expose > 0) chips.push(`<span class="chip expose">◎ Expose ${battle.expose}</span>`);
+  if (battle.enemyStrength > 0) chips.push(`<span class="chip str">▲ Strength +${battle.enemyStrength}</span>`);
+  return chips.join('') || '<span class="chip">No status effects</span>';
+}
+
+function floatersHTML(battle, target) {
+  const list = battle.floaters.filter((f) => f.target === target);
+  if (!list.length) return '';
+  return `<div class="floaters">${list.map((f, i) =>
+    `<div class="floater ${f.kind}" style="margin-left:${(i - (list.length - 1) / 2) * 110}px">${esc(f.text)}</div>`).join('')}</div>`;
+}
+
+export function showBattleScreen(state) {
+  const { run, battle } = state;
+  const enemy = ENEMIES[battle.enemyId];
+  const node = NODE_BY_ID[battle.nodeId];
+  const intent = currentIntent(battle);
+  const intentCls = intent.kind === 'block' ? 'safe' : intent.kind === 'buff' ? 'buff' : '';
+  const hand = battle.hand.map((entry, i) => {
+    const card = resolveCard(entry);
+    return cardHTML(entry, { key: i + 1, disabled: card.cost > battle.energy || !!battle.over, action: `play-${i}` });
+  }).join('');
+  const lastSuit = battle.lastSuit ? SUITS[battle.lastSuit] : null;
+  return `<div class="stage">
+    ${hudHTML(state, `${actForColumn(node.col).name} — ${node.label} · Turn ${battle.turn}`)}
+    <div class="battle-main">
+      <div class="panel fighter player-box">
+        <div class="fighter-label">THE CHALLENGER (YOU)</div>
+        <div class="${battle.shakePlayer ? 'shake' : ''}">${portraitSVG('challenger', '#ffd166')}</div>
+        ${floatersHTML(battle, 'player')}
+        ${hpBar(run.hp, run.maxHp, 'player')}
+        <div class="status-row">
+          ${battle.block > 0 ? `<span class="chip block">▣ Block ${battle.block}</span>` : '<span class="chip">No block</span>'}
+          ${battle.playerBurn > 0 ? `<span class="chip burn">♨ Burn ${battle.playerBurn}</span>` : ''}
+          ${battle.playerWeaken > 0 ? `<span class="chip weaken">▼ Weakened</span>` : ''}
+        </div>
+        <div class="energy-row"><div class="energy-orb">${battle.energy}/${battle.maxEnergy}</div>
+          <div style="font-size:15px;color:var(--muted);line-height:1.35">ENERGY<br>spend it or lose it</div></div>
+      </div>
+      <div class="fighter enemy-box">
+        <div class="enemy-name">${esc(enemy.name)}</div>
+        <div class="enemy-title">${esc(enemy.title)}${intent.phase2 ? ' · ENRAGED PHASE' : ''}</div>
+        <div class="intent ${intentCls}"><small>NEXT</small> ${esc(describeIntent(intent, battle.enemyStrength))}</div>
+        <div class="${battle.shakeEnemy ? 'shake' : ''}">${portraitSVG(enemy.portrait, enemy.hue)}</div>
+        ${floatersHTML(battle, 'enemy')}
+        ${hpBar(battle.enemyHp, battle.enemyMaxHp)}
+        <div class="status-row">${statusChips(battle)}</div>
+      </div>
+      <div class="panel log-panel">
+        <h3>DUEL LOG</h3>
+        <div class="log-lines">${battle.log.slice(-5).map((l) => `<p>${esc(l)}</p>`).join('')}</div>
+        <div class="piles">
+          <div class="pile"><div class="n">${battle.drawPile.length}</div><div class="l">DRAW PILE</div></div>
+          <div class="pile"><div class="n">${battle.discard.length}</div><div class="l">DISCARD</div></div>
+          <div class="pile"><div class="n">${run.deck.length}</div><div class="l">DECK</div></div>
+        </div>
+        <h3>RELICS</h3>
+        ${relicRow(run)}
+      </div>
+    </div>
+    <div class="battle-bottom">
+      <div class="combo-meter">${lastSuit
+        ? `Last suit: <b style="color:${lastSuit.color}">${lastSuit.name}</b><br>Play a <b>different suit</b> for Court Combo +3${battle.lastSuit === 'tide' ? '<br>Tide → Ember surges +5!' : ''}`
+        : 'Chain <b>different suits</b> for Court Combo +3.<br>Tide → Ember surges +5.'}</div>
+      <div class="hand">${hand || '<p style="font-size:19px;color:var(--muted);padding:60px 0">Hand empty — end your turn.</p>'}</div>
+      <button class="btn end-turn" data-action="end-turn" ${battle.over ? 'disabled' : ''}>END TURN<small>press E · enemy acts next</small></button>
+    </div>
+    ${battle.over ? `<div class="banner"><div class="word ${battle.over === 'lost' ? 'lost' : ''}">${battle.over === 'won' ? 'VICTORY' : 'DEFEAT'}</div></div>` : ''}
+  </div>`;
+}
+
+/* ---------------- reward / deckbuilding ---------------- */
+
+export function showRewardScreen(state) {
+  const { run, reward } = state;
+  const upgradeDemo = run.deck.find((d) => !d.up) || { id: 'cinder-slash', up: false };
+  return `<div class="stage">
+    ${hudHTML(state, 'Spoils of the duel')}
+    <div class="screen-head">
+      <h2>DUEL WON · +${reward.gold} GOLD</h2>
+      <p>Choose one card for your deck${reward.relic ? ` — and claim the relic <b style="color:var(--gold)">${reward.relic.icon} ${esc(reward.relic.name)}</b> (${esc(reward.relic.text)})` : ''}.</p>
+    </div>
+    <div class="deckbuild-grid">
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <div class="reward-row">
+          ${reward.cards.map((entry, i) => cardHTML(entry, { size: 'big', action: `reward-${i}` })).join('')}
+        </div>
+        <div class="center-actions">
+          <button class="btn ghost" data-action="reward-skip">Skip — keep the deck lean</button>
+        </div>
+        <div class="scale-strip">14 DUELS · 36 CARDS · 12 RELICS · 4 SUIT SCHOOLS · 3 ACTS</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:12px;min-height:0">
+        <div class="panel">
+          <h3>UPGRADE AT THE SMITH (BASE → +)</h3>
+          <div class="upgrade-compare" style="margin-top:9px">
+            ${cardHTML({ id: upgradeDemo.id, up: false }, { size: 'small' })}
+            <div class="arrow">→</div>
+            ${cardHTML({ id: upgradeDemo.id, up: true }, { size: 'small' })}
+          </div>
+        </div>
+        <div class="panel" style="flex:1;overflow:hidden">
+          <h3>YOUR DECK · ${run.deck.length} CARDS</h3>
+          <div class="deck-grid" style="margin-top:9px">${run.deck.map(miniCardHTML).join('')}</div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ---------------- shop / rest / smith ---------------- */
+
+export function showShopScreen(state) {
+  const { run, shopItems } = state;
+  const items = shopItems.map((item, i) => {
+    let visual;
+    if (item.kind === 'card') visual = cardHTML(item.entry, {});
+    else if (item.kind === 'relic') visual = `<div class="panel" style="width:178px;height:252px;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:10px">
+        <div style="font-size:56px">${item.relic.icon}</div><b style="font-size:20px;color:var(--gold)">${esc(item.relic.name)}</b>
+        <p style="font-size:15.5px;color:var(--muted)">${esc(item.relic.text)}</p></div>`;
+    else visual = `<div class="panel" style="width:178px;height:252px;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:10px">
+        <div style="font-size:56px">♥</div><b style="font-size:20px;color:#4ade80">Ember Tonic</b>
+        <p style="font-size:15.5px;color:var(--muted)">Heal 18 HP now.</p></div>`;
+    return `<div class="shop-item">${visual}
+      <div class="price">◉ ${item.price} gold</div>
+      <button class="btn" data-action="buy-${i}" ${run.gold < item.price || item.sold ? 'disabled' : ''}>${item.sold ? 'SOLD' : 'Buy'}</button></div>`;
+  }).join('');
+  return `<div class="stage">
+    ${hudHTML(state, 'Act III · The Ash Market')}
+    <div class="screen-head"><h2>THE ASH MARKET</h2>
+      <p>“Cards, relics, tonics — everything the Regent taxed, half price.” You hold ◉ ${run.gold}.</p></div>
+    <div class="shop-row">${items}</div>
+    <div class="center-actions"><button class="btn ghost" data-action="leave-shop">Leave the market →</button></div>
+  </div>`;
+}
+
+export function showRestScreen(state) {
+  const { run } = state;
+  const heal = Math.min(run.maxHp - run.hp, Math.round(run.maxHp * 0.35));
+  return `<div class="stage">
+    ${hudHTML(state, 'The Ember Shrine')}
+    <div class="screen-head"><h2>EMBER SHRINE</h2><p>The coals remember challengers who rested — and those who did not.</p></div>
+    <div style="flex:1;display:flex;align-items:center;justify-content:center;gap:26px">
+      <div style="font-size:150px;filter:drop-shadow(0 0 34px rgba(255,122,77,.8))">♨</div>
+      <div class="panel" style="width:430px;display:flex;flex-direction:column;gap:13px">
+        <div class="row" style="display:flex;justify-content:space-between;font-size:18px"><span>Health now</span><b>♥ ${run.hp}/${run.maxHp}</b></div>
+        <div class="row" style="display:flex;justify-content:space-between;font-size:18px"><span>Resting heals</span><b style="color:#4ade80">+${heal} HP</b></div>
+        ${hpBar(run.hp, run.maxHp, 'player')}
+        <button class="btn" data-action="rest">Rest and heal +${heal}</button>
+        <button class="btn ghost" data-action="rest-skip">Press on without resting</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+export function showSmithScreen(state) {
+  const { run } = state;
+  const options = run.deck.map((entry, i) => entry.up ? '' :
+    `<button class="mini-card" data-action="smith-${i}" style="cursor:pointer">${suitIcon(resolveCard(entry).suit, 20)}
+      <span class="mc-cost">${resolveCard(entry).cost}</span>${esc(resolveCard(entry).name)} → <b>${esc(resolveCard({ ...entry, up: true }).name)}</b></button>`).join('');
+  const demo = run.deck.find((d) => !d.up) || { id: 'magma-fist', up: false };
+  return `<div class="stage">
+    ${hudHTML(state, 'The Court Smith')}
+    <div class="screen-head"><h2>COURT SMITH</h2><p>“One card, reforged stronger. Choose well, challenger.”</p></div>
+    <div class="deckbuild-grid">
+      <div class="panel"><h3>CHOOSE A CARD TO UPGRADE</h3>
+        <div class="deck-grid" style="margin-top:11px">${options || '<p>Every card is already upgraded.</p>'}</div>
+        <div class="center-actions" style="margin-top:16px"><button class="btn ghost" data-action="smith-skip">Leave without upgrading</button></div>
+      </div>
+      <div class="panel"><h3>WHAT “+” MEANS</h3>
+        <div class="upgrade-compare" style="margin-top:11px">
+          ${cardHTML({ id: demo.id, up: false }, { size: 'small' })}<div class="arrow">→</div>
+          ${cardHTML({ id: demo.id, up: true }, { size: 'small' })}
+        </div>
+        <p style="color:var(--muted);font-size:15.5px;margin-top:11px;line-height:1.45">Upgraded cards keep their cost and suit — combos still chain — but every number grows.</p>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ---------------- victory / defeat ---------------- */
+
+function ledgerHTML(run) {
+  const rows = run.ledger.map((entry) => {
+    const cls = entry.result === 'WON' ? 'won' : entry.result === 'LOST' ? 'lost' : 'other';
+    return `<tr><td>${esc(entry.node)}</td><td style="color:var(--muted)">${esc(entry.enemy)}</td>
+      <td class="res ${cls}">${esc(entry.result)}</td></tr>`;
+  }).join('');
+  return `<table class="ledger">${rows || '<tr><td>No duels yet.</td></tr>'}</table>`;
+}
+
+function runStatsHTML(run) {
+  const s = run.stats;
+  const boxes = [
+    [s.duelsWon, 'DUELS WON'], [s.turns, 'TURNS TAKEN'], [s.damageDealt, 'DAMAGE DEALT'],
+    [s.cardsPlayed, 'CARDS PLAYED'], [run.deck.length, 'FINAL DECK'], [s.goldEarned, 'GOLD EARNED'],
+  ];
+  return `<div class="stats-grid">${boxes.map(([n, l]) =>
+    `<div class="stat-box"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('')}</div>`;
+}
+
+export function showVictoryScreen(state) {
+  const { run } = state;
+  return `<div class="stage">
+    ${hudHTML(state, 'The Ember Throne is yours')}
+    <div>
+      <div class="victory-word">VICTORY</div>
+      <p class="subtitle" style="text-align:center">The Ashen Regent falls. The court kneels. Long live the challenger — ♥ ${run.hp}/${run.maxHp} HP remaining.</p>
+    </div>
+    <div class="end-layout">
+      <div style="display:flex;flex-direction:column;gap:12px;min-height:0">
+        ${runStatsHTML(run)}
+        <div class="panel" style="flex:1;overflow:hidden"><h3>RELICS CLAIMED</h3>
+          <div style="margin-top:9px">${relicRow(run)}</div>
+          <h3 style="margin-top:14px">FINAL DECK · ${run.deck.length} CARDS</h3>
+          <div class="deck-grid" style="margin-top:9px">${run.deck.map(miniCardHTML).join('')}</div>
+        </div>
+      </div>
+      <div class="panel" style="overflow:hidden"><h3>CAMPAIGN LEDGER · ${run.cleared.length}/14 NODES</h3>
+        <div style="margin-top:8px">${ledgerHTML(run)}</div>
+      </div>
+    </div>
+    <div class="center-actions">
+      <button class="btn" data-action="new-run">↻ New run — climb again</button>
+      <button class="btn ghost" data-action="to-map">View the campaign map</button>
+    </div>
+  </div>`;
+}
+
+export function showDefeatScreen(state) {
+  const { run } = state;
+  const last = run.ledger[run.ledger.length - 1];
+  return `<div class="stage">
+    ${hudHTML(state, 'The climb ends here')}
+    <div>
+      <div class="victory-word defeat-word">DEFEAT</div>
+      <p class="subtitle" style="text-align:center">${last ? `${esc(last.enemy)} ends your climb at ${esc(last.node)}.` : 'The court keeps its throne.'}
+      You cleared ${run.cleared.length} of 14 nodes — the next challenger inherits your lessons.</p>
+    </div>
+    <div class="end-layout">
+      <div style="display:flex;flex-direction:column;gap:12px;min-height:0">
+        ${runStatsHTML(run)}
+        <div class="panel" style="flex:1;overflow:hidden"><h3>RELICS CLAIMED</h3>
+          <div style="margin-top:9px">${relicRow(run)}</div>
+          <h3 style="margin-top:14px">DECK THAT FELL · ${run.deck.length} CARDS</h3>
+          <div class="deck-grid" style="margin-top:9px">${run.deck.map(miniCardHTML).join('')}</div>
+        </div>
+      </div>
+      <div class="panel" style="overflow:hidden"><h3>CAMPAIGN LEDGER · ${run.cleared.length}/14 NODES</h3>
+        <div style="margin-top:8px">${ledgerHTML(run)}</div>
+      </div>
+    </div>
+    <div class="center-actions">
+      <button class="btn" data-action="new-run">↻ Rise again — new run</button>
+      <button class="btn ghost" data-action="to-map">View the campaign map</button>
+    </div>
+  </div>`;
+}
+
+/* ---------------- shell ---------------- */
+
+export function renderApp(root, state) {
+  const screens = {
+    map: showTitleAndMap, battle: showBattleScreen, reward: showRewardScreen,
+    shop: showShopScreen, rest: showRestScreen, smith: showSmithScreen,
+    victory: showVictoryScreen, defeat: showDefeatScreen,
+  };
+  let html = (screens[state.screen] || showTitleAndMap)(state);
+  if (state.menuOpen) {
+    html += `<div class="menu-overlay"><div class="panel menu-box">
+      <h2>ASHEN COURT</h2>
+      <p>Counter the telegraphed intent. Chain different suits for Court Combo +3 (Tide → Ember +5).
+      Burn ticks, Weaken softens attacks, Expose makes hits land half again as hard.</p>
+      <p><b>Keys:</b> 1–6 play a card · E / Enter end turn · Esc menu</p>
+      <button class="btn" data-action="menu-close">Resume</button>
+      <button class="btn ghost" data-action="to-map">Campaign map</button>
+      <button class="btn ghost" data-action="new-run">Abandon run — start over</button>
+    </div></div>`;
+  }
+  if (state.toast) html += `<div class="toast">${esc(state.toast)}</div>`;
+  root.innerHTML = html;
+}

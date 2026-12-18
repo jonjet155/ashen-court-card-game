@@ -1,0 +1,60 @@
+// enemy.js — court guardians and their telegraphed intent patterns.
+// Intent kinds: attack (damage), block (gain block), buff (+strength), debuff (player Weaken),
+// burn (player takes burn ticks), multi (several small hits). The player always sees the
+// next intent before committing cards — counter-play is the core decision.
+
+export const ENEMIES = {
+  'gate-warden': { name:'Gate Warden', title:'Keeper of the Ashen Gate', hp:46, portrait:'warden', hue:'#8a93a6',
+    pattern:[{kind:'attack',amt:7},{kind:'block',amt:8},{kind:'attack',amt:9},{kind:'buff',amt:2}] },
+  'ash-hound': { name:'Ash Hound', title:'The Regent\'s hunting beast', hp:52, portrait:'hound', hue:'#ff7a4d',
+    pattern:[{kind:'multi',amt:4,hits:2},{kind:'attack',amt:8},{kind:'burn',amt:2},{kind:'multi',amt:4,hits:3}] },
+  'tide-acolyte': { name:'Tide Acolyte', title:'Priest of the Drowned Court', hp:50, portrait:'acolyte', hue:'#38b6ff',
+    pattern:[{kind:'debuff',amt:1},{kind:'attack',amt:8},{kind:'block',amt:10},{kind:'attack',amt:11}] },
+  'thorn-duelist': { name:'Thorn Duelist', title:'Champion of the Briar Yard', hp:70, portrait:'duelist', hue:'#4ade80',
+    pattern:[{kind:'attack',amt:10},{kind:'attack',amt:7},{kind:'block',amt:9},{kind:'buff',amt:2},{kind:'attack',amt:13}] },
+  'cinder-knight': { name:'Cinder Knight', title:'ELITE — Blade of the First Fire', hp:110, portrait:'knight', hue:'#ff5a3c', elite:true,
+    pattern:[{kind:'attack',amt:12},{kind:'burn',amt:3},{kind:'block',amt:14},{kind:'attack',amt:16},{kind:'buff',amt:3}] },
+  'gilt-taxman': { name:'Gilt Taxman', title:'He collects in blood or coin', hp:80, portrait:'taxman', hue:'#ffc93c',
+    pattern:[{kind:'attack',amt:9},{kind:'debuff',amt:1},{kind:'attack',amt:12},{kind:'block',amt:12}] },
+  'mirror-herald': { name:'Mirror Herald', title:'It wears your face', hp:86, portrait:'herald', hue:'#c9b8ff',
+    pattern:[{kind:'block',amt:14},{kind:'attack',amt:11},{kind:'multi',amt:5,hits:2},{kind:'buff',amt:2}] },
+  'drowned-cantor': { name:'Drowned Cantor', title:'Singer of the Sunken Chapel', hp:88, portrait:'cantor', hue:'#2dd4bf',
+    pattern:[{kind:'debuff',amt:2},{kind:'attack',amt:12},{kind:'burn',amt:2},{kind:'attack',amt:15}] },
+  'thorn-matriarch': { name:'Thorn Matriarch', title:'ELITE — Mother of the Briar Court', hp:134, portrait:'matriarch', hue:'#22c55e', elite:true,
+    pattern:[{kind:'attack',amt:13},{kind:'block',amt:16},{kind:'multi',amt:6,hits:2},{kind:'debuff',amt:1},{kind:'attack',amt:18}] },
+  'court-executioner': { name:'Court Executioner', title:'The axe remembers every name', hp:120, portrait:'executioner', hue:'#e5e7eb',
+    pattern:[{kind:'buff',amt:3},{kind:'attack',amt:14},{kind:'attack',amt:10},{kind:'block',amt:12},{kind:'attack',amt:19}] },
+  'ashen-regent': { name:'The Ashen Regent', title:'BOSS — Usurper of the Ember Throne', hp:196, portrait:'regent', hue:'#ffb03c', boss:true,
+    pattern:[{kind:'attack',amt:13},{kind:'block',amt:16},{kind:'burn',amt:3},{kind:'multi',amt:6,hits:2},{kind:'buff',amt:3}],
+    // Phase 2 below half HP: faster, heavier, no mercy.
+    pattern2:[{kind:'attack',amt:17},{kind:'debuff',amt:1},{kind:'multi',amt:7,hits:3},{kind:'attack',amt:21},{kind:'block',amt:18}] },
+};
+
+export const INTENT_META = {
+  attack: { icon:'⚔', label:'Attack', color:'#ff6b5e' },
+  multi:  { icon:'⚔⚔', label:'Flurry', color:'#ff6b5e' },
+  block:  { icon:'▣', label:'Block', color:'#7dd3fc' },
+  buff:   { icon:'▲', label:'Strength', color:'#ffc93c' },
+  debuff: { icon:'▼', label:'Weaken you', color:'#c9b8ff' },
+  burn:   { icon:'♨', label:'Burn you', color:'#ff9a3c' },
+};
+
+/** The intent the enemy will perform at end of turn — shown to the player all turn. */
+export function telegraphIntent(enemyId, turnIndex, enemyHp, enemyMaxHp) {
+  const e = ENEMIES[enemyId];
+  const phase2 = e.pattern2 && enemyHp <= enemyMaxHp / 2;
+  const pattern = phase2 ? e.pattern2 : e.pattern;
+  const raw = pattern[turnIndex % pattern.length];
+  return { ...raw, phase2: !!phase2 };
+}
+
+export function describeIntent(intent, strength = 0) {
+  const meta = INTENT_META[intent.kind];
+  if (intent.kind === 'attack') return `${meta.icon} Attack ${intent.amt + strength}`;
+  if (intent.kind === 'multi') return `${meta.icon} ${intent.hits}×${intent.amt + strength}`;
+  if (intent.kind === 'block') return `${meta.icon} Block ${intent.amt}`;
+  if (intent.kind === 'buff') return `${meta.icon} +${intent.amt} Strength`;
+  if (intent.kind === 'debuff') return `${meta.icon} Weaken you ${intent.amt}`;
+  if (intent.kind === 'burn') return `${meta.icon} Burn you ${intent.amt}`;
+  return meta.label;
+}

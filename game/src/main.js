@@ -1,0 +1,181 @@
+// main.js — bootstrap and wiring: owns the live state, routes between screens,
+// translates clicks/keys into battle.js calls, persists the saved build, plays sfx.
+
+import {
+  createRun, startBattle, playCard, endTurn, settleVictory, settleDefeat,
+  applyRest, applySmithUpgrade, shopStock, buyShopItem, gainRelic, makeRng,
+} from './battle.js';
+import { NODE_BY_ID, availableNodes } from './campaign.js';
+import { renderApp } from './render.js';
+import { loadSavedBuild, storeSavedBuild, clearSavedBuild } from './save.js';
+import { stageShot } from './shots.js';
+import { sfx, setMuted, isMuted } from './audio.js';
+
+const root = document.getElementById('app');
+const params = new URLSearchParams(location.search);
+const seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e9);
+const rng = makeRng(seed);
+
+const saved = loadSavedBuild();
+let state = {
+  screen: 'map',
+  run: saved?.run || createRun(seed),
+  battle: null, reward: null, shopItems: null, pendingNode: null,
+  menuOpen: false, toast: null, muted: false, hasSave: !!saved,
+};
+
+// Screenshot staging: ?shot=battle|map|deckbuild|victory renders a fixed real state.
+const staged = params.get('shot') ? stageShot(params.get('shot')) : null;
+if (staged) state = { ...state, ...staged, menuOpen: false, toast: null };
+
+function draw() { renderApp(root, state); }
+function persist() { state.hasSave = true; storeSavedBuild(state); }
+function toast(message) {
+  state.toast = message;
+  draw();
+  setTimeout(() => { state.toast = null; draw(); }, 2200);
+}
+
+function newRun() {
+  clearSavedBuild();
+  state = { ...state, screen: 'map', run: createRun(Math.floor(Math.random() * 1e9)),
+    battle: null, reward: null, shopItems: null, menuOpen: false, hasSave: false };
+  sfx.deal();
+  draw();
+}
+
+function enterNode(nodeId) {
+  const node = NODE_BY_ID[nodeId];
+  if (!node || !availableNodes(state.run).some((n) => n.id === nodeId)) return;
+  state.pendingNode = nodeId;
+  sfx.click();
+  if (node.kind === 'rest') { state.screen = 'rest'; }
+  else if (node.kind === 'smith') { state.screen = 'smith'; }
+  else if (node.kind === 'shop') { state.shopItems = shopStock(rng, state.run); state.screen = 'shop'; }
+  else {
+    state.battle = startBattle(state.run, nodeId, rng);
+    state.screen = 'battle';
+    sfx.deal();
+  }
+  draw();
+}
+
+function finishBattleIfOver() {
+  const { battle, run } = state;
+  if (!battle?.over) return false;
+  draw(); // show the VICTORY / DEFEAT banner over the table first
+  if (battle.over === 'won') sfx.win(); else sfx.lose();
+  setTimeout(() => {
+    if (battle.over === 'lost') {
+      settleDefeat(run, battle);
+      clearSavedBuild();
+      state.hasSave = false;
+      state.screen = 'defeat';
+    } else {
+      const reward = settleVictory(run, battle, rng);
+      if (reward.relic) gainRelic(run, reward.relic.id);
+      state.reward = reward;
+      state.screen = reward.boss ? 'victory' : 'reward';
+      if (reward.boss) { clearSavedBuild(); state.hasSave = false; }
+      else persist();
+    }
+    state.battle = null;
+    draw();
+  }, 1400);
+  return true;
+}
+
+function doPlayCard(index) {
+  if (state.screen !== 'battle' || state.menuOpen) return;
+  const before = state.battle.enemyHp;
+  const result = playCard(state.run, state.battle, index, rng);
+  if (!result.ok) { toast(result.reason === 'not enough energy' ? 'Not enough energy for that card.' : 'That card cannot be played now.'); return; }
+  if (state.battle.floaters.some((f) => f.kind === 'combo')) sfx.combo();
+  else if (state.battle.enemyHp < before) sfx.hit();
+  else if (result.card.block) sfx.block();
+  else sfx.play();
+  if (result.card.gold) sfx.coin();
+  draw();
+  finishBattleIfOver();
+}
+
+function doEndTurn() {
+  if (state.screen !== 'battle' || state.menuOpen || state.battle.over) return;
+  const hpBefore = state.run.hp;
+  endTurn(state.run, state.battle, rng);
+  if (state.run.hp < hpBefore) sfx.hurt(); else sfx.turn();
+  setTimeout(() => sfx.deal(), 180);
+  draw();
+  finishBattleIfOver();
+}
+
+const actions = {
+  'new-run': newRun,
+  'continue': () => {
+    const next = availableNodes(state.run);
+    if (next.length === 1) enterNode(next[0].id);
+    else toast('Choose a glowing node on the map to climb.');
+  },
+  'node': (el) => enterNode(el.dataset.id),
+  'end-turn': doEndTurn,
+  'reward-skip': () => { state.reward = null; state.screen = 'map'; persist(); sfx.click(); draw(); },
+  'leave-shop': () => {
+    if (!state.run.cleared.includes(state.pendingNode)) {
+      state.run.cleared.push(state.pendingNode);
+      state.run.ledger.push({ node: NODE_BY_ID[state.pendingNode].label, enemy: '—', result: 'VISITED', turns: 0 });
+    }
+    state.screen = 'map'; persist(); draw();
+  },
+  'rest': () => { applyRest(state.run, state.pendingNode); state.screen = 'map'; persist(); sfx.coin(); draw(); },
+  'rest-skip': () => {
+    state.run.cleared.push(state.pendingNode);
+    state.run.ledger.push({ node: NODE_BY_ID[state.pendingNode].label, enemy: '—', result: 'PRESSED ON', turns: 0 });
+    state.screen = 'map'; persist(); draw();
+  },
+  'smith-skip': () => {
+    state.run.cleared.push(state.pendingNode);
+    state.run.ledger.push({ node: NODE_BY_ID[state.pendingNode].label, enemy: '—', result: 'NO UPGRADE', turns: 0 });
+    state.screen = 'map'; persist(); draw();
+  },
+  'to-map': () => { state.screen = 'map'; state.menuOpen = false; draw(); },
+  'menu': () => { state.menuOpen = true; draw(); },
+  'menu-close': () => { state.menuOpen = false; draw(); },
+  'mute': () => { setMuted(!isMuted()); state.muted = isMuted(); draw(); },
+};
+
+root.addEventListener('click', (event) => {
+  const el = event.target.closest('[data-action]');
+  if (!el || el.disabled) return;
+  const action = el.dataset.action;
+  if (action.startsWith('play-')) return doPlayCard(Number(action.slice(5)));
+  if (action.startsWith('reward-') && action !== 'reward-skip') {
+    const entry = state.reward.cards[Number(action.slice(7))];
+    if (entry) { state.run.deck.push({ ...entry }); sfx.coin(); }
+    state.reward = null; state.screen = 'map'; persist(); draw();
+    return;
+  }
+  if (action.startsWith('buy-')) {
+    const item = state.shopItems[Number(action.slice(4))];
+    if (item && !item.sold && buyShopItem(state.run, item)) {
+      item.sold = true; sfx.coin(); persist(); draw();
+    } else toast('Not enough gold.');
+    return;
+  }
+  if (action.startsWith('smith-') && action !== 'smith-skip') {
+    const upgraded = applySmithUpgrade(state.run, state.pendingNode, Number(action.slice(6)));
+    if (upgraded) { sfx.combo(); state.screen = 'map'; persist(); draw(); }
+    return;
+  }
+  actions[action]?.(el);
+});
+
+window.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') { state.menuOpen = !state.menuOpen; draw(); return; }
+  if (state.menuOpen) return;
+  if (state.screen === 'battle') {
+    if (/^[1-6]$/.test(event.key)) doPlayCard(Number(event.key) - 1);
+    else if (event.key === 'e' || event.key === 'E' || event.key === 'Enter') doEndTurn();
+  }
+});
+
+draw();
