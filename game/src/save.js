@@ -1,4 +1,5 @@
-// save.js — saved build persistence: campaign progress, deck and relics in localStorage,
+// save.js — saved build persistence: campaign progress, deck, relics and the
+// Endless Court record (unlock + best depth, inside run.endless) in localStorage,
 // so Continue resumes the exact run. All access is guarded (private mode, file://, etc).
 
 const KEY = 'ashen-court-save-v1';

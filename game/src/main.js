@@ -4,10 +4,11 @@
 import {
   createRun, startBattle, playCard, endTurn, settleVictory, settleDefeat, riseAgain,
   applyRest, applySmithUpgrade, shopStock, buyShopItem, gainRelic, makeRng,
+  ensureEndless, enterEndless, nextEndlessBattle, settleEndlessVictory, settleEndlessDefeat,
 } from './battle.js';
 import { NODE_BY_ID, availableNodes } from './campaign.js';
 import { renderApp } from './render.js';
-import { loadSavedBuild, storeSavedBuild, clearSavedBuild } from './save.js';
+import { loadSavedBuild, storeSavedBuild } from './save.js';
 import { stageShot } from './shots.js';
 import { sfx, setMuted, isMuted } from './audio.js';
 
@@ -21,8 +22,9 @@ let state = {
   screen: 'map',
   run: saved?.run || createRun(seed),
   battle: null, reward: null, shopItems: null, pendingNode: null, selected: null, selectedVia: null,
-  menuOpen: false, toast: null, muted: false, hasSave: !!saved,
+  menuOpen: false, toast: null, muted: false, hasSave: !!saved, endlessResult: null,
 };
+ensureEndless(state.run); // older saves gain the Endless Court record
 
 // Screenshot staging: ?shot=battle|map|deckbuild|ends renders a fixed real state.
 const staged = params.get('shot') ? stageShot(params.get('shot')) : null;
@@ -37,9 +39,28 @@ function toast(message) {
 }
 
 function newRun() {
-  clearSavedBuild();
-  state = { ...state, screen: 'map', run: createRun(Math.floor(Math.random() * 1e9)),
-    battle: null, reward: null, shopItems: null, menuOpen: false, hasSave: false };
+  // The Endless Court record outlives the climb: unlock + best depth carry over.
+  const record = ensureEndless(state.run);
+  const run = createRun(Math.floor(Math.random() * 1e9));
+  run.endless = { unlocked: record.unlocked, bestDepth: record.bestDepth, depth: 0, active: false, entryHp: null };
+  state = { ...state, screen: 'map', run,
+    battle: null, reward: null, shopItems: null, menuOpen: false, endlessResult: null };
+  persist(); // saved build now holds the fresh run + endless record together
+  sfx.deal();
+  draw();
+}
+
+/** Enter the Endless Court from the title panel, victory screen, or its end screen. */
+function doEnterEndless() {
+  const battle = enterEndless(state.run, rng);
+  if (!battle) { toast('Locked — fell the Ashen Regent to open the Endless Court.'); return; }
+  state.battle = battle;
+  state.reward = null;
+  state.endlessResult = null;
+  state.menuOpen = false;
+  clearSelection();
+  state.screen = 'battle';
+  persist();
   sfx.deal();
   draw();
 }
@@ -68,6 +89,26 @@ function finishBattleIfOver() {
   draw(); // show the VICTORY / DEFEAT banner over the table first
   if (battle.over === 'won') sfx.win(); else sfx.lose();
   setTimeout(() => {
+    if (battle.endlessDepth) {
+      if (battle.over === 'lost') {
+        state.endlessResult = settleEndlessDefeat(run, battle);
+        persist(); // best depth recorded with the saved build
+        state.battle = null;
+        state.screen = 'endless-end';
+        draw();
+      } else {
+        const settled = settleEndlessVictory(run, battle);
+        state.battle = nextEndlessBattle(run, rng);
+        clearSelection();
+        state.screen = 'battle';
+        persist();
+        sfx.deal();
+        draw();
+        toast(`Depth ${settled.depth} cleared! +${settled.gold} gold, healed ${settled.healed} HP. `
+          + `Depth ${state.battle.endlessDepth} — guardians scale +18% HP.`);
+      }
+      return;
+    }
     if (battle.over === 'lost') {
       settleDefeat(run, battle);
       persist(); // the fall stays in the ledger; Rise again retries the duel
@@ -77,8 +118,7 @@ function finishBattleIfOver() {
       if (reward.relic) gainRelic(run, reward.relic.id);
       state.reward = reward;
       state.screen = reward.boss ? 'victory' : 'reward';
-      if (reward.boss) { clearSavedBuild(); state.hasSave = false; }
-      else persist();
+      persist(); // boss win keeps the build: it now holds the Endless Court unlock
     }
     state.battle = null;
     draw();
@@ -141,8 +181,10 @@ const actions = {
   'continue': () => {
     const next = availableNodes(state.run);
     if (next.length === 1) enterNode(next[0].id);
+    else if (!next.length && ensureEndless(state.run).unlocked) doEnterEndless();
     else toast('Choose a glowing node on the map to climb.');
   },
+  'endless': doEnterEndless,
   'node': (el) => enterNode(el.dataset.id),
   'end-turn': doEndTurn,
   'play-selected': () => { if (state.selected != null) doPlayCard(state.selected); },

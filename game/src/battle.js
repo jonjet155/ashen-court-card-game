@@ -3,7 +3,7 @@
 // and the same functions are exercised headlessly in tests.
 
 import { starterDeck, resolveCard, rollRewardCards, rollRelic, RELIC_BY_ID } from './cards.js';
-import { ENEMIES, telegraphIntent, describeIntent, intentCard } from './enemy.js';
+import { ENEMIES, CAPTAIN_BY_ID, captainForDepth, telegraphIntent, describeIntent, intentCard } from './enemy.js';
 import { NODE_BY_ID } from './campaign.js';
 
 /** Deterministic RNG (mulberry32) so ?seed= and screenshot staging are reproducible. */
@@ -32,7 +32,22 @@ export function createRun(seed = 1) {
     deck: starterDeck(), relics: [],
     cleared: [], ledger: [],
     stats: { turns: 0, damageDealt: 0, cardsPlayed: 0, duelsWon: 0, goldEarned: 0 },
+    // Endless Court record: lives inside the saved build, survives new runs.
+    endless: { unlocked: false, bestDepth: 0, depth: 0, active: false, entryHp: null },
   };
+}
+
+/** Normalise the endless record on runs saved before the mode existed. */
+export function ensureEndless(run) {
+  if (!run.endless || typeof run.endless !== 'object') {
+    run.endless = { unlocked: false, bestDepth: 0, depth: 0, active: false, entryHp: null };
+  }
+  const e = run.endless;
+  e.unlocked = !!e.unlocked || run.cleared.includes('n11');
+  e.bestDepth = Math.max(0, Math.floor(e.bestDepth) || 0);
+  e.depth = Math.max(0, Math.floor(e.depth) || 0);
+  e.active = !!e.active;
+  return e;
 }
 
 function hasRelic(run, id) { return run.relics.includes(id); }
@@ -44,25 +59,123 @@ export function gainRelic(run, relicId) {
   if (relicId === 'deep-pockets') run.gold += 60;
 }
 
-/** Start a duel at a campaign node. Returns the battle state render.js displays. */
-export function startBattle(run, nodeId, rng) {
-  const node = NODE_BY_ID[nodeId];
-  const enemy = ENEMIES[node.enemy];
+function makeBattle(run, { nodeId, enemyId, enemyHp, enemyStrength, log, endlessDepth = null, captain = null }, rng) {
   const battle = {
-    nodeId, enemyId: node.enemy,
-    enemyHp: enemy.hp, enemyMaxHp: enemy.hp, enemyBlock: 0, enemyStrength: 0,
+    nodeId, enemyId, endlessDepth, captainId: captain?.id || null, enraged: false,
+    enemyHp, enemyMaxHp: enemyHp,
+    enemyBlock: captain?.trait === 'aegis' ? 12 : 0, enemyStrength,
     burn: 0, weaken: 0, expose: 0,
     hand: [], drawPile: shuffle(rng, run.deck.map((d) => ({ ...d }))), discard: [],
     energy: 3, maxEnergy: 3,
     block: hasRelic(run, 'thorn-crown') ? 8 : 0,
-    playerWeaken: 0, playerBurn: 0, mirrorUsed: false,
+    playerWeaken: 0, playerBurn: captain?.trait === 'emberbrand' ? 2 : 0, mirrorUsed: false,
     turn: 1, lastSuit: null, intentIndex: 0,
-    log: [`${enemy.name} blocks the way. ${enemy.title}.`],
+    log: [log],
     floaters: [], shakeEnemy: false, shakePlayer: false, over: null,
   };
   if (hasRelic(run, 'ember-heart')) battle.energy += 1;
   drawCards(run, battle, 5 + (hasRelic(run, 'tide-pearl') ? 1 : 0), rng);
   return battle;
+}
+
+/** Start a duel at a campaign node. Returns the battle state render.js displays. */
+export function startBattle(run, nodeId, rng) {
+  const node = NODE_BY_ID[nodeId];
+  const enemy = ENEMIES[node.enemy];
+  return makeBattle(run, {
+    nodeId, enemyId: node.enemy, enemyHp: enemy.hp, enemyStrength: 0,
+    log: `${enemy.name} blocks the way. ${enemy.title}.`,
+  }, rng);
+}
+
+/* ---------------- Endless Court ----------------
+ * Unlocked by felling the Ashen Regent. Duel forever with the saved build:
+ * guardians return in campaign order, each depth scaling them up. The exact
+ * rules the title panel prints — implemented here, nowhere else:
+ *   enemy HP +18% per depth past the first, +1 Strength every 2 depths,
+ *   heal 30% of max HP and gain gold after each win, fall = run over and
+ *   the deepest depth reached is recorded as the best depth. */
+
+export const ENDLESS_POOL = [
+  'gate-warden', 'ash-hound', 'tide-acolyte', 'thorn-duelist', 'gilt-taxman',
+  'mirror-herald', 'drowned-cantor', 'cinder-knight', 'thorn-matriarch',
+  'court-executioner', 'ashen-regent',
+];
+
+export function endlessScaling(depth) {
+  const d = Math.max(1, Math.floor(depth) || 1);
+  return { hpMul: 1 + 0.18 * (d - 1), strength: Math.floor((d - 1) / 2) };
+}
+
+export function endlessEnemyForDepth(depth) {
+  const d = Math.max(1, Math.floor(depth) || 1);
+  const { hpMul, strength } = endlessScaling(d);
+  const captain = captainForDepth(d);
+  if (captain) {
+    // Rival Captain duel: the captain's guardian pattern, +15% HP on top of scaling.
+    return {
+      enemyId: captain.base, captain,
+      hp: Math.round(ENEMIES[captain.base].hp * 1.15 * hpMul), strength,
+    };
+  }
+  const enemyId = ENDLESS_POOL[(d - 1) % ENDLESS_POOL.length];
+  return { enemyId, captain: null, hp: Math.round(ENEMIES[enemyId].hp * hpMul), strength };
+}
+
+/**
+ * Enter the Endless Court at depth 1, at full HP with the current deck and
+ * relics. Campaign progress is untouched: the HP held on entry is restored
+ * when the endless run ends. Returns the first battle, or null while locked.
+ */
+export function enterEndless(run, rng) {
+  const e = ensureEndless(run);
+  if (!e.unlocked) return null;
+  e.active = true;
+  e.depth = 0;
+  e.entryHp = Math.max(1, run.hp);
+  run.hp = run.maxHp;
+  return nextEndlessBattle(run, rng);
+}
+
+/** Advance one depth and deal that duel. */
+export function nextEndlessBattle(run, rng) {
+  const e = ensureEndless(run);
+  e.depth += 1;
+  e.bestDepth = Math.max(e.bestDepth, e.depth);
+  const { enemyId, hp, strength, captain } = endlessEnemyForDepth(e.depth);
+  const enemy = ENEMIES[enemyId];
+  return makeBattle(run, {
+    nodeId: 'endless', enemyId, enemyHp: hp, enemyStrength: strength,
+    endlessDepth: e.depth, captain,
+    log: captain
+      ? `Endless Court · Depth ${e.depth}: ${captain.name} bars the way — ${hp} HP. ${captain.traitText}`
+      : `Endless Court · Depth ${e.depth}: ${enemy.name} returns — ${hp} HP`
+        + `${strength ? `, +${strength} Strength` : ''}. Best depth ${e.bestDepth}.`,
+  }, rng);
+}
+
+/** Settle a won endless duel: gold, the 30% heal, record kept. Caller deals next depth. */
+export function settleEndlessVictory(run, battle) {
+  const e = ensureEndless(run);
+  const gold = 30 + 10 * battle.endlessDepth;
+  run.gold += gold;
+  run.stats.goldEarned += gold;
+  const healed = Math.min(run.maxHp - run.hp, Math.round(run.maxHp * 0.30));
+  run.hp += healed;
+  e.bestDepth = Math.max(e.bestDepth, battle.endlessDepth);
+  return { depth: battle.endlessDepth, gold, healed, bestDepth: e.bestDepth };
+}
+
+/** Settle a fall in the Endless Court: record the depth, restore entry HP. */
+export function settleEndlessDefeat(run, battle) {
+  const e = ensureEndless(run);
+  const depth = battle.endlessDepth;
+  e.bestDepth = Math.max(e.bestDepth, depth);
+  e.active = false;
+  e.depth = 0;
+  run.hp = e.entryHp != null ? Math.min(run.maxHp, e.entryHp) : run.maxHp;
+  e.entryHp = null;
+  return { depth, bestDepth: e.bestDepth };
 }
 
 export function currentIntent(battle) {
@@ -198,6 +311,14 @@ export function previewCard(run, battle, index) {
   } else {
     counterNote = `NEXT is ${nextLabel} — answer it or outrace it.`;
   }
+  // Rival Captain traits the preview must not hide.
+  const captain = battle.captainId ? CAPTAIN_BY_ID[battle.captainId] : null;
+  if (captain?.trait === 'thorns' && dealt > 0 && !kills) counterNote += ' Thorns: 2 back to you.';
+  if (captain?.trait === 'combo-mirror' && combo.label) counterNote += ' Combo Mirror: +1 STR to her.';
+  if (captain?.trait === 'enrage' && !battle.enraged && !kills
+    && battle.enemyHp - dealt <= battle.enemyMaxHp / 2 && battle.enemyHp > battle.enemyMaxHp / 2) {
+    counterNote += ' Enrage: +3 STR below half HP.';
+  }
 
   return {
     index, card, combo, locket, blade, fan, comboBlock,
@@ -211,7 +332,7 @@ export function previewCard(run, battle, index) {
   };
 }
 
-function damageEnemy(run, battle, amount, sourceLabel) {
+function damageEnemy(run, battle, amount, sourceLabel, direct = false) {
   let dmg = amount;
   if (battle.expose > 0) dmg = Math.round(dmg * 1.5);
   const blocked = Math.min(battle.enemyBlock, dmg);
@@ -222,6 +343,19 @@ function damageEnemy(run, battle, amount, sourceLabel) {
   battle.floaters.push({ target: 'enemy', text: dealt > 0 ? `-${dealt}` : 'BLOCKED', kind: 'dmg' });
   battle.shakeEnemy = dealt > 0;
   if (sourceLabel) battle.log.push(sourceLabel.replace('{dmg}', String(dealt)));
+  // Rival Captain traits that answer being wounded.
+  const captain = battle.captainId ? CAPTAIN_BY_ID[battle.captainId] : null;
+  if (captain && dealt > 0 && battle.enemyHp > 0) {
+    if (captain.trait === 'thorns' && direct) {
+      damagePlayer(run, battle, 2, 'Thorns: 2 damage back to you.');
+    } else if (captain.trait === 'enrage' && !battle.enraged
+      && battle.enemyHp <= battle.enemyMaxHp / 2) {
+      battle.enraged = true;
+      battle.enemyStrength += 3;
+      battle.log.push(`${captain.name} enrages: +3 Strength.`);
+      battle.floaters.push({ target: 'enemy', text: '+3 STR', kind: 'combo' });
+    }
+  }
   return dealt;
 }
 
@@ -264,10 +398,15 @@ export function playCard(run, battle, index, rng) {
   if (combo.label) {
     battle.log.push(`${combo.label}${locket ? ' (+3 locket)' : ''}!`);
     battle.floaters.push({ target: 'enemy', text: 'COMBO', kind: 'combo' });
+    const captain = battle.captainId ? CAPTAIN_BY_ID[battle.captainId] : null;
+    if (captain?.trait === 'combo-mirror') {
+      battle.enemyStrength += 1;
+      battle.log.push(`Combo Mirror: ${captain.name} gains +1 Strength (now +${battle.enemyStrength}).`);
+    }
   }
 
   if (card.dmg) {
-    damageEnemy(run, battle, preview.subtotal, `${card.name} hits for {dmg}.`);
+    damageEnemy(run, battle, preview.subtotal, `${card.name} hits for {dmg}.`, true);
   } else if (preview.comboBlock) {
     battle.block += preview.comboBlock;
   }
@@ -306,6 +445,13 @@ export function endTurn(run, battle, rng) {
   battle.floaters = [];
   battle.shakeEnemy = false; battle.shakePlayer = false;
   run.stats.turns += 1;
+
+  const captain = battle.captainId ? CAPTAIN_BY_ID[battle.captainId] : null;
+  if (captain?.trait === 'gilt-tax' && run.gold > 0) {
+    const stolen = Math.min(8, run.gold);
+    run.gold -= stolen;
+    battle.log.push(`Gilt Tax: ${captain.name} pockets ${stolen} of your gold.`);
+  }
 
   if (battle.burn > 0) {
     const tick = battle.burn + (hasRelic(run, 'burning-oath') ? 2 : 0);
@@ -350,6 +496,15 @@ export function endTurn(run, battle, rng) {
     if (battle.over) return;
   }
 
+  // Rival Captain upkeep as the new turn opens.
+  if (captain?.trait === 'aegis') {
+    battle.enemyBlock += 6;
+    battle.log.push(`Aegis: ${captain.name} gains 6 Block (now ${battle.enemyBlock}).`);
+  } else if (captain?.trait === 'emberbrand') {
+    battle.playerBurn += 1;
+    battle.log.push(`Emberbrand: you catch +1 Burn (now ${battle.playerBurn}).`);
+  }
+
   // Fresh turn: block and statuses decay, energy refills, new hand of five.
   battle.discard.push(...battle.hand);
   battle.hand = [];
@@ -376,6 +531,7 @@ export function settleVictory(run, battle, rng) {
   if (hasRelic(run, 'phoenix-feather')) run.hp = Math.min(run.maxHp, run.hp + 6);
   run.cleared.push(battle.nodeId);
   run.ledger.push({ node: node.label, enemy: enemy.name, result: 'WON', turns: battle.turn });
+  if (enemy.boss) ensureEndless(run).unlocked = true; // the throne opens the Endless Court
   const relic = (enemy.elite || enemy.boss) ? rollRelic(rng, run.relics) : null;
   return { gold, cards: rollRewardCards(rng, run.deck), relic, boss: !!enemy.boss };
 }

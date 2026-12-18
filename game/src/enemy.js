@@ -78,6 +78,41 @@ export function intentCard(intent, strength = 0, when = 'NEXT', weaken = 0) {
   return { ...meta, headline, text, when, kind: intent.kind };
 }
 
+/**
+ * Rival Captains: six named rivals who stalk the Endless Court — every third
+ * depth (3, 6, 9, …) is a captain duel. Each fights with a guardian's intent
+ * pattern and silhouette, +15% HP, and one unique trait that battle.js
+ * enforces for real (the trait text below is the rule, printed in-game).
+ */
+export const CAPTAINS = [
+  { id:'brannock', name:'Captain Brannock', title:'RIVAL CAPTAIN — the Iron Aegis', base:'cinder-knight',
+    hue:'#ff8a5c', trait:'aegis', traitName:'Aegis',
+    traitText:'Aegis: starts with 12 Block, gains 6 Block each turn.' },
+  { id:'sable', name:'Captain Sable', title:'RIVAL CAPTAIN — the Emberbrand', base:'ash-hound',
+    hue:'#ff5a3c', trait:'emberbrand', traitName:'Emberbrand',
+    traitText:'Emberbrand: you start Burning 2 and catch +1 Burn each turn.' },
+  { id:'odo', name:'Captain Odo', title:'RIVAL CAPTAIN — the Gilt Tax', base:'gilt-taxman',
+    hue:'#ffc93c', trait:'gilt-tax', traitName:'Gilt Tax',
+    traitText:'Gilt Tax: steals 8 of your gold at the end of each turn.' },
+  { id:'yara', name:'Captain Yara', title:'RIVAL CAPTAIN — the Thornveil', base:'thorn-matriarch',
+    hue:'#4ade80', trait:'thorns', traitName:'Thorns',
+    traitText:'Thorns: every card that wounds her deals 2 back to you.' },
+  { id:'corvin', name:'Captain Corvin', title:'RIVAL CAPTAIN — the Combo Mirror', base:'mirror-herald',
+    hue:'#c9b8ff', trait:'combo-mirror', traitName:'Combo Mirror',
+    traitText:'Combo Mirror: gains +1 Strength whenever you chain a suit combo.' },
+  { id:'asha', name:'Captain Asha', title:"RIVAL CAPTAIN — the Regent's Heir", base:'ashen-regent',
+    hue:'#ffb03c', trait:'enrage', traitName:'Enrage',
+    traitText:'Enrage: below half HP she gains +3 Strength, once.' },
+];
+
+export const CAPTAIN_BY_ID = Object.fromEntries(CAPTAINS.map((c) => [c.id, c]));
+
+/** The captain waiting at a depth, or null on ordinary guardian depths. */
+export function captainForDepth(depth) {
+  if (!depth || depth % 3 !== 0) return null;
+  return CAPTAINS[(depth / 3 - 1) % CAPTAINS.length];
+}
+
 export function describeIntent(intent, strength = 0, weaken = 0) {
   const meta = INTENT_META[intent.kind];
   const hit = weaken > 0 ? Math.floor((intent.amt + strength) * 0.75) : intent.amt + strength;

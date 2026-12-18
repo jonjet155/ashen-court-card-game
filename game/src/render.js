@@ -4,7 +4,7 @@
 
 import { SUITS, resolveCard, RELIC_BY_ID } from './cards.js';
 import { NODES, NODE_BY_ID, MAX_COL, actForColumn, nodeState } from './campaign.js';
-import { ENEMIES, describeIntent } from './enemy.js';
+import { ENEMIES, CAPTAINS, CAPTAIN_BY_ID, describeIntent } from './enemy.js';
 import { currentIntent, revealedEnemyCards, previewCard } from './battle.js';
 import { suitIcon, portraitSVG, courtCrest, cardEmblem, intentEmblem } from './art.js';
 
@@ -117,6 +117,45 @@ function mapHTML(run) {
   return `<div class="map-wrap">${bands}<svg class="map-lines">${lines}</svg>${nodes}</div>`;
 }
 
+/** The Endless Court panel: mode, unlock state, scaling rules, best depth. */
+function endlessPanelHTML(run) {
+  const e = run.endless || { unlocked: run.cleared.includes('n11'), bestDepth: 0 };
+  const rules = 'Duel forever with this deck: <b>+18% enemy HP each depth</b>, '
+    + '<b>+1 Strength every 2 depths</b>. Heal 30% per win; fall and your depth is recorded.';
+  const captains = `<div class="captains-row"><span class="captains-head">⚔ RIVAL CAPTAINS · depths 3·6·9…</span> `
+    + CAPTAINS.map((c) => `<b>${esc(c.name.replace('Captain ', ''))}</b> ${esc(c.traitName)}`).join(' · ')
+    + '</div>';
+  const record = (n) => `<div class="endless-record"><span class="l">BEST<br>DEPTH</span><span class="n">${n}</span></div>`;
+  if (!e.unlocked) {
+    return `<div class="endless-panel locked">
+      <div class="endless-top">
+        <div class="endless-head">♜ ENDLESS COURT <span class="endless-tag">LOCKED</span></div>
+        ${record('—')}
+      </div>
+      <div class="endless-body">
+        <div class="endless-main">
+          <p><b>Fell the Ashen Regent</b> to unlock endless duels. ${rules}</p>
+          ${captains}
+        </div>
+        <button class="btn ghost endless-btn" disabled>♜ Locked — beat the boss</button>
+      </div>
+    </div>`;
+  }
+  return `<div class="endless-panel">
+    <div class="endless-top">
+      <div class="endless-head">♜ ENDLESS COURT <span class="endless-tag open">UNLOCKED</span></div>
+      ${record(e.bestDepth)}
+    </div>
+    <div class="endless-body">
+      <div class="endless-main">
+        <p>${rules}</p>
+        ${captains}
+      </div>
+      <button class="btn endless-btn" data-action="endless">▶ Enter Endless Court</button>
+    </div>
+  </div>`;
+}
+
 export function showTitleAndMap(state) {
   const { run } = state;
   const cleared = run.cleared.length;
@@ -129,6 +168,7 @@ export function showTitleAndMap(state) {
         <p class="subtitle">You are the challenger. Climb 14 duels, counter the enemy's scouted hand,
         chain suit combos, and take the Ember Throne from the Regent.</p>
         <div class="howto">${suitBlurbs}</div>
+        ${endlessPanelHTML(run)}
       </div>
       <div class="panel saved-panel">
         <h3>${state.hasSave ? 'SAVED BUILD' : 'YOUR BUILD'}</h3>
@@ -138,7 +178,7 @@ export function showTitleAndMap(state) {
         <div class="row"><span>Deck</span><b>${run.deck.length} cards (${run.deck.filter((d) => d.up).length} upgraded)</b></div>
         ${relicRow(run)}
         <div class="saved-actions">
-          <button class="btn" data-action="continue">${cleared ? '▶ Continue climb' : '▶ Begin the climb'}</button>
+          <button class="btn" data-action="continue">${cleared >= 14 ? '♜ Enter Endless Court' : cleared ? '▶ Continue climb' : '▶ Begin the climb'}</button>
           <button class="btn ghost" data-action="new-run">↻ New run</button>
         </div>
         <p style="font-size:14px;color:var(--muted)">Pick a glowing node. Click or press 1–6 to select a card and preview its combo, click again or Enter to play it, E ends turn, Esc cancels / opens the menu. Progress saves automatically.</p>
@@ -221,6 +261,7 @@ function previewBarHTML(state, preview) {
 export function showBattleScreen(state) {
   const { run, battle } = state;
   const enemy = ENEMIES[battle.enemyId];
+  const captain = battle.captainId ? CAPTAIN_BY_ID[battle.captainId] : null;
   const node = NODE_BY_ID[battle.nodeId];
   const intent = currentIntent(battle);
   const intentCls = intent.kind === 'block' ? 'safe' : intent.kind === 'buff' ? 'buff' : '';
@@ -244,7 +285,9 @@ export function showBattleScreen(state) {
       <div class="ec-text">${esc(c.text)}</div>
     </div>`).join('');
   return `<div class="stage battle-stage">
-    ${hudHTML(state, `${actForColumn(node.col).name} · ${node.kind.toUpperCase()} · Turn ${battle.turn}`)}
+    ${hudHTML(state, battle.endlessDepth
+      ? `ENDLESS · DEPTH ${battle.endlessDepth} · BEST ${run.endless?.bestDepth ?? battle.endlessDepth} · Turn ${battle.turn}`
+      : `${actForColumn(node.col).name} · ${node.kind.toUpperCase()} · Turn ${battle.turn}`)}
     <div class="battle-main">
       <div class="panel fighter player-box">
         <div class="fighter-label">CHALLENGER (YOU)</div>
@@ -263,13 +306,14 @@ export function showBattleScreen(state) {
           : 'Different suits chain Combo <b>+3</b> · Tide → Ember <b>+5</b>'}</div>
       </div>
       <div class="fighter enemy-box">
-        <div class="enemy-name">${esc(enemy.name)}</div>
-        <div class="enemy-title">${esc(enemy.title)}${intent.phase2 ? ' · ENRAGED PHASE' : ''}</div>
+        <div class="enemy-name">${esc(captain ? captain.name : enemy.name)}</div>
+        <div class="enemy-title">${esc(captain ? captain.title : enemy.title)}${battle.endlessDepth ? ` · DEPTH ${battle.endlessDepth} (+18% HP/depth)` : ''}${intent.phase2 ? ' · ENRAGED PHASE' : ''}</div>
+        ${captain ? `<div class="chip str" title="${esc(captain.traitText)}">⚔ ${esc(captain.traitText)}</div>` : ''}
         <div class="intent ${intentCls}"><small>NEXT</small> ${esc(describeIntent(intent, battle.enemyStrength, battle.weaken))}</div>
         <div class="enemy-stage">
-          <div class="${battle.shakeEnemy ? 'shake' : ''}${preview?.target === 'enemy' ? ' targeted' : ''}">${portraitSVG(enemy.portrait, enemy.hue)}</div>
+          <div class="${battle.shakeEnemy ? 'shake' : ''}${preview?.target === 'enemy' ? ' targeted' : ''}">${portraitSVG(enemy.portrait, captain ? captain.hue : enemy.hue)}</div>
           <div class="enemy-hand">
-            <div class="enemy-hand-label">${enemy.name.includes('Regent') ? "Regent's hand" : `${esc(enemy.name)}'s hand`} — scouted</div>
+            <div class="enemy-hand-label">${captain ? `${esc(captain.name)}'s hand` : enemy.name.includes('Regent') ? "Regent's hand" : `${esc(enemy.name)}'s hand`} — scouted</div>
             <div class="enemy-cards">${revealedHTML}
               <div class="enemy-backs">${[-14, 0, 14].map((deg, i) =>
                 `<span class="back-card" style="transform:translateX(${(i - 1) * 24}px) rotate(${deg}deg)"></span>`).join('')}
@@ -490,9 +534,43 @@ export function showVictoryScreen(state) {
       </div>
     </div>
     <div class="center-actions">
-      <button class="btn" data-action="new-run">↻ New run — climb again</button>
+      <button class="btn" data-action="endless">♜ Enter Endless Court — duel forever</button>
+      <button class="btn ghost" data-action="new-run">↻ New run — climb again</button>
       <button class="btn ghost" data-action="ends">Both endings</button>
       <button class="btn ghost" data-action="to-map">View the campaign map</button>
+    </div>
+  </div>`;
+}
+
+/** The endless run ends: depth reached, best depth, straight back in or to the map. */
+export function showEndlessEndScreen(state) {
+  const { run } = state;
+  const result = state.endlessResult || { depth: 0, bestDepth: run.endless?.bestDepth || 0 };
+  const record = result.depth >= result.bestDepth && result.depth > 0;
+  return `<div class="stage">
+    ${hudHTML(state, 'The Endless Court keeps its record')}
+    <div>
+      <div class="victory-word defeat-word">DEPTH ${result.depth}</div>
+      <p class="subtitle" style="text-align:center">You fell at depth ${result.depth} of the Endless Court.
+      ${record ? 'A new best depth — the court carves it in ash.' : `Best depth reached: ${result.bestDepth}.`}
+      Your campaign build is untouched, HP restored to what you carried in.</p>
+    </div>
+    <div class="end-layout" style="flex:none">
+      <div class="panel" style="text-align:center;padding:22px">
+        <div class="stats-grid">
+          <div class="stat-box"><div class="n">${result.depth}</div><div class="l">DEPTH REACHED</div></div>
+          <div class="stat-box"><div class="n">${result.bestDepth}</div><div class="l">BEST DEPTH</div></div>
+          <div class="stat-box"><div class="n">+18%</div><div class="l">ENEMY HP / DEPTH</div></div>
+          <div class="stat-box"><div class="n">+1</div><div class="l">STRENGTH / 2 DEPTHS</div></div>
+          <div class="stat-box"><div class="n">${run.deck.length}</div><div class="l">DECK CARDS</div></div>
+          <div class="stat-box"><div class="n">${run.relics.length}</div><div class="l">RELICS</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="center-actions">
+      <button class="btn" data-action="endless">♜ Enter Endless Court again</button>
+      <button class="btn ghost" data-action="to-map">View the campaign map</button>
+      <button class="btn ghost" data-action="new-run">↻ New run — climb again</button>
     </div>
   </div>`;
 }
@@ -595,13 +673,17 @@ export function renderApp(root, state) {
     map: showTitleAndMap, battle: showBattleScreen, reward: showRewardScreen,
     shop: showShopScreen, rest: showRestScreen, smith: showSmithScreen,
     victory: showVictoryScreen, defeat: showDefeatScreen, ends: showEndsScreen,
+    'endless-end': showEndlessEndScreen,
   };
   let html = (screens[state.screen] || showTitleAndMap)(state);
   if (state.menuOpen) {
     html += `<div class="menu-overlay"><div class="panel menu-box">
       <h2>ASHEN COURT</h2>
       <p>Counter the telegraphed intent. Chain different suits for Court Combo +3 (Tide → Ember +5).
-      Burn ticks, Weaken softens attacks, Expose makes hits land half again as hard.</p>
+      Burn ticks, Weaken softens attacks, Expose makes hits land half again as hard.
+      Fell the Regent to unlock the <b>Endless Court</b>: duel forever, +18% enemy HP each depth,
+      +1 Strength every 2 depths, a Rival Captain with a unique trait every third depth,
+      best depth recorded in your saved build.</p>
       <p><b>Keys:</b> 1–6 select a card (preview shows the combo math) · Enter or click again plays it · E end turn · Esc cancel / menu</p>
       <button class="btn" data-action="menu-close">Resume</button>
       <button class="btn ghost" data-action="to-map">Campaign map</button>

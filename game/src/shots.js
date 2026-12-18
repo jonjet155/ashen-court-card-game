@@ -64,6 +64,9 @@ function stageMap() {
   run.cleared = ['n1', 'n2a', 'n3', 'n4', 'n5b'];
   run.ledger = run.ledger.slice(0, 5);
   run.hp = 61; run.gold = 142;
+  // A returning champion on a fresh climb: the Endless Court record (unlocked
+  // by felling the Regent last run, best depth 7) rides in the saved build.
+  run.endless = { unlocked: true, bestDepth: 7, depth: 0, active: false, entryHp: null };
   return { screen: 'map', run, hasSave: true };
 }
 

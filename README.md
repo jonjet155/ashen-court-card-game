@@ -32,6 +32,16 @@ Entry for the make.fun competition: https://make.fun/c/best-card-game-20261218-0
   and a shop. The boss enrages below half health with a second intent pattern.
 - Fall in a duel and the ledger records the **DEFEAT**; **Rise again** retries that
   duel at full health, so a finished climb can hold both endings side by side.
+- Fell the Regent and the **Endless Court** unlocks: duel forever with your saved
+  deck and relics while the guardians return in order, scaled **+18% enemy HP per
+  depth** and **+1 Strength every 2 depths**. You enter at full HP, heal 30% after
+  each win, and falling records your **best depth** in the saved build (it survives
+  new runs; your campaign progress and entry HP are restored untouched).
+- Every third depth a **Rival Captain** bars the way — six named rivals with
+  unique traits: Brannock's Aegis (Block every turn), Sable's Emberbrand (you
+  burn), Odo's Gilt Tax (gold stolen), Yara's Thorns (damage reflected),
+  Corvin's Combo Mirror (your combos feed her Strength) and Asha's Enrage
+  (+3 Strength below half HP). The card preview warns you before a trait bites.
 - Your campaign, deck and relics **save automatically** (localStorage) — Continue
   resumes the exact build. Procedural WebAudio sound, no downloads, fully offline.
 
@@ -51,11 +61,12 @@ Screenshot staging (deterministic): `?shot=battle`, `?shot=map`, `?shot=deckbuil
 | --- | --- |
 | `game/src/cards.js` | 36 cards, 4 suits, 12 relics, reward drafting |
 | `game/src/campaign.js` | the 14-node, 3-act campaign map |
-| `game/src/enemy.js` | 11 guardians and their telegraphed intent patterns |
-| `game/src/battle.js` | pure duel/run logic: combos, statuses, rewards, shop, card preview math |
+| `game/src/enemy.js` | 11 guardians, telegraphed intent patterns, 6 Rival Captains with traits |
+| `game/src/battle.js` | pure duel/run logic: combos, statuses, rewards, shop, card preview math, Endless Court scaling |
 | `game/src/render.js` | every screen: title+map, duel table, reward, shop, victory, defeat |
 | `game/src/art.js` | code-drawn SVG suit shapes, per-card emblems, guardian portraits |
 | `test/preview-bot.mjs` | bot test: preview math equals played outcome for every card |
+| `test/endless-bot.mjs` | bot test: Endless Court unlock, scaling, depth record, campaign untouched |
 | `game/src/audio.js` | procedural WebAudio effects |
 | `game/src/save.js` | saved-build persistence in localStorage |
 | `game/src/shots.js` | deterministic staged states for screenshots |
