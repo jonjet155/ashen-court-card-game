@@ -81,7 +81,7 @@ const NODE_GLYPH = { battle: '⚔', elite: '♛', boss: '♜', rest: '♨', smit
 function mapHTML(run) {
   const pos = (node) => ({
     x: 6 + (node.col / MAX_COL) * 88,
-    y: node.row === 0 ? (NODES.some((n) => n.col === node.col && n.row === 1) ? 30 : 52) : 75,
+    y: node.row === 0 ? (NODES.some((n) => n.col === node.col && n.row === 1) ? 31 : 55) : 79,
   });
   let lines = '';
   for (let col = 0; col < MAX_COL; col++) {
@@ -121,10 +121,12 @@ function mapHTML(run) {
 function endlessPanelHTML(run) {
   const e = run.endless || { unlocked: run.cleared.includes('n11'), bestDepth: 0 };
   const rules = 'Duel forever with this deck: <b>+18% enemy HP each depth</b>, '
-    + '<b>+1 Strength every 2 depths</b>. Heal 30% per win; fall and your depth is recorded.';
-  const captains = `<div class="captains-row"><span class="captains-head">⚔ RIVAL CAPTAINS · depths 3·6·9…</span> `
-    + CAPTAINS.map((c) => `<b>${esc(c.name.replace('Captain ', ''))}</b> ${esc(c.traitName)}`).join(' · ')
-    + '</div>';
+    + '<b>+1 Strength every 2 depths</b>. Heal 30% per win.';
+  const captains = '<div class="captains-row"><div class="captains-head">⚔ RIVAL CAPTAINS '
+    + '<span>— a trait duel every 3rd depth (3·6·9…)</span></div><div class="captains-grid">'
+    + CAPTAINS.map((c) => `<span class="captain-chip" title="${esc(c.traitText)}">`
+      + `<b>${esc(c.name.replace('Captain ', ''))}</b> ${esc(c.traitName)}</span>`).join('')
+    + '</div></div>';
   const record = (n) => `<div class="endless-record"><span class="l">BEST<br>DEPTH</span><span class="n">${n}</span></div>`;
   if (!e.unlocked) {
     return `<div class="endless-panel locked">
@@ -160,13 +162,12 @@ export function showTitleAndMap(state) {
   const { run } = state;
   const cleared = run.cleared.length;
   const suitBlurbs = Object.entries(SUITS).map(([id, s]) =>
-    `<div class="suit-blurb">${suitIcon(id, 34)}<div><b style="color:${s.color}">${s.name}</b><br>${s.motto}</div></div>`).join('');
-  return `<div class="stage">
+    `<div class="suit-blurb">${suitIcon(id, 30)}<div><b style="color:${s.color}">${s.name}</b><br>${s.motto}</div></div>`).join('');
+  return `<div class="stage title-stage">
     <div class="title-row">
       <div>
-        <h1 class="title">ASHEN<br>COURT</h1>
-        <p class="subtitle">You are the challenger. Climb 14 duels, counter the enemy's scouted hand,
-        chain suit combos, and take the Ember Throne from the Regent.</p>
+        <h1 class="title">ASHEN COURT</h1>
+        <p class="subtitle">Climb 14 duels, counter the scouted enemy hand, chain suit combos, take the Ember Throne.</p>
         <div class="howto">${suitBlurbs}</div>
         ${endlessPanelHTML(run)}
       </div>
@@ -181,7 +182,7 @@ export function showTitleAndMap(state) {
           <button class="btn" data-action="continue">${cleared >= 14 ? '♜ Enter Endless Court' : cleared ? '▶ Continue climb' : '▶ Begin the climb'}</button>
           <button class="btn ghost" data-action="new-run">↻ New run</button>
         </div>
-        <p style="font-size:14px;color:var(--muted)">Pick a glowing node. Click or press 1–6 to select a card and preview its combo, click again or Enter to play it, E ends turn, Esc cancels / opens the menu. Progress saves automatically.</p>
+        <p class="saved-help">Pick a glowing node. Press 1–6 to select a card and preview its combo, click again or Enter to play it, E ends turn, Esc opens the menu. Progress saves automatically.</p>
       </div>
     </div>
     ${mapHTML(run)}

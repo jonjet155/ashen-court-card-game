@@ -455,3 +455,36 @@ button.card.selected { transform: translateY(-9px) scale(1.045); }
 .enemy-card { height: 148px; }
 .enemy-backs { height: 148px; }
 .ec-text { font-size: 11.5px; }
+
+/* ---------- v5.1: title/map polish — bigger title, roomier map, captain chips.
+   Every selector here is title-screen only, so other screens render unchanged. ---------- */
+.title-stage { padding: 10px 20px; gap: 8px; }
+.title-row { grid-template-columns: minmax(0, 1fr) 348px; gap: 14px; align-items: stretch; }
+h1.title { font-size: 84px; letter-spacing: 2px; line-height: .98; white-space: nowrap; }
+.title-row .subtitle { font-size: 18px; line-height: 1.25; margin-top: 5px; white-space: nowrap; }
+.howto { margin-top: 9px; gap: 10px; }
+.howto .suit-blurb { padding: 6px 12px; font-size: 15px; }
+.endless-panel { margin-top: 10px; padding: 9px 16px 11px; }
+.endless-head { font-size: 29px; }
+.endless-tag { font-size: 14px; padding: 3px 11px; }
+.endless-record .n { font-size: 43px; }
+.endless-record .l { font-size: 13.5px; }
+.endless-body { margin-top: 5px; gap: 16px; }
+.endless-main p { font-size: 17px; line-height: 1.32; }
+.endless-btn { width: 204px; font-size: 19.5px; padding: 16px 12px; }
+.captains-row { margin-top: 8px; padding-top: 7px; }
+.captains-head { font-size: 16.5px; letter-spacing: 1.5px; white-space: nowrap; }
+.captains-head span { color: var(--muted); font-weight: 700; letter-spacing: .3px; }
+.captains-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-top: 7px; }
+.captain-chip { background: rgba(43,16,20,.78); border: 1.5px solid rgba(255,122,92,.45);
+  border-radius: 9px; padding: 5px 11px; font-size: 15.5px; color: #e8ecfa; white-space: nowrap; }
+.captain-chip b { color: #ffd970; font-size: 16.5px; }
+.saved-panel { gap: 8px; padding: 13px 16px; }
+.saved-panel .relic { font-size: 15.5px; padding: 4px 10px; }
+.saved-actions .btn { padding: 12px 8px; font-size: 18.5px; }
+.saved-help { font-size: 14px; color: var(--muted); line-height: 1.45; margin-top: auto; padding-top: 6px; }
+.act-band span { font-size: 14.5px; top: 10px; }
+.map-node { width: 106px; font-size: 13.5px; padding: 7px 5px 6px; line-height: 1.2; }
+.map-node .glyph { font-size: 24px; }
+.map-node small { font-size: 12.5px; }
+.map-node.boss { width: 118px; font-size: 14px; }
