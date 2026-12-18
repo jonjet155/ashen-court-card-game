@@ -1,16 +1,19 @@
-// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
-// modules, no library and no network request), and the program hands it in. It copies game/ and
-// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
-// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
-// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
-// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
-// in screenshots/ (the first by name is the cover) and run it.
+// ASHEN COURT — a campaign deckbuilder played in the browser. You build a deck card by card
+// as you fight your way across a campaign map, facing courtly enemies in turn-based card
+// battles; the screenshots in screenshots/ show a battle, the title and map, deckbuilding,
+// and victory (the first by name is the cover).
 //
-// Serve it locally with `node serve.ts`, then open http://localhost:8080.
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
+// The game itself is the static site under game/ (game/index.html plus its styles and ES
+// modules — no build step, no network needed). This file is only the hand-in step: running
+// it copies game/ and screenshots/ into the output directory and writes dossier.json there,
+// the summary the judge reads, built with the vendored make.fun library under the caps below.
+// If the entry breaks a cap, it prints every refusal instead and exits non-zero.
+//
+// To play locally: `node serve.ts`, then open http://localhost:8080.
+// To produce the dossier outside the grader (where the output is /output), point
+// MAKEFUN_OUTPUT_DIR at a folder of your own:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// That leaves out/game/, out/screenshots/ and out/dossier.json.
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
