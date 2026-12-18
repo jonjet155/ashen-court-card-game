@@ -31,7 +31,8 @@ function midRun() {
   return run;
 }
 
-/** Cover shot: mid-duel against the boss, intent telegraphed, five readable cards in hand. */
+/** Cover shot: mid-combo against the boss — Cinder Slash+ is selected, so the real
+ *  preview bar, targeting arc and countered NEXT card are all on screen. */
 function stageBattle() {
   const run = midRun();
   run.cleared.push('n10');
@@ -53,7 +54,9 @@ function stageBattle() {
     'Briar Wall+: +14 Block.',
     'Tide → Ember surge armed: play Ember for +5.',
   ];
-  return { screen: 'battle', run, battle };
+  // Selected through the same state a click/hover sets: preview math reads
+  // 12 base +5 Tide→Ember surge +2 Ashen Blade = 19 ×1.5 Expose = 29 DMG.
+  return { screen: 'battle', run, battle, selected: 1 };
 }
 
 function stageMap() {
@@ -86,7 +89,7 @@ function stageEnds() {
     { node: 'BOSS · The Ashen Regent', enemy: 'The Ashen Regent', result: 'WON', turns: 9 },
   );
   run.relics = ['ember-heart', 'ashen-blade', 'thorn-crown', 'combo-locket'];
-  run.stats = { turns: 57, damageDealt: 934, cardsPlayed: 131, duelsWon: 10, goldEarned: 812 };
+  run.stats = { turns: 57, damageDealt: 934, cardsPlayed: 131, duelsWon: 9, goldEarned: 812 };
   return { screen: 'ends', run };
 }
 

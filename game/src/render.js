@@ -5,8 +5,8 @@
 import { SUITS, resolveCard, RELIC_BY_ID } from './cards.js';
 import { NODES, NODE_BY_ID, MAX_COL, actForColumn, nodeState } from './campaign.js';
 import { ENEMIES, describeIntent } from './enemy.js';
-import { currentIntent, revealedEnemyCards } from './battle.js';
-import { suitIcon, portraitSVG, courtCrest } from './art.js';
+import { currentIntent, revealedEnemyCards, previewCard } from './battle.js';
+import { suitIcon, portraitSVG, courtCrest, cardEmblem, intentEmblem } from './art.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -24,20 +24,32 @@ function relicRow(run) {
   }).join('')}</div>`;
 }
 
-/** One playable card. Cost orb, suit shape, headline number, rules text, combo hint. */
-export function cardHTML(entry, { size = '', key = null, disabled = false, action = null } = {}) {
+/**
+ * Card art badge: the suit SHAPE stays big and solid (triangle/circle/diamond/star
+ * read by silhouette at thumbnail size), with the card's own emblem as a chip
+ * pinned to its lower-right corner.
+ */
+function artBadge(suit, emblemSVG, suitSize) {
+  return `<div class="art-badge" style="width:${suitSize}px;height:${suitSize}px">
+    ${suitIcon(suit, suitSize)}<span class="emblem-chip">${emblemSVG}</span></div>`;
+}
+
+/** One playable card. Cost orb, suit-shape badge + emblem chip, headline number, rules. */
+export function cardHTML(entry, { size = '', key = null, disabled = false, action = null, selected = false, unaffordable = false } = {}) {
   const card = resolveCard(entry);
   const suit = SUITS[card.suit];
   const headline = card.dmg ? card.dmg : card.block ? card.block : card.draw ? `+${card.draw}` : '✦';
   const headlineLabel = card.dmg ? 'DMG' : card.block ? 'BLOCK' : card.draw ? 'DRAW' : '';
   const tag = action ? 'button' : 'div';
-  return `<${tag} class="card ${card.suit} ${size}" ${action ? `data-action="${action}"` : ''}
-    ${disabled ? 'disabled' : ''} aria-label="${esc(card.name)}, cost ${card.cost}, ${esc(card.text)}">
+  return `<${tag} class="card ${card.suit} ${size}${selected ? ' selected' : ''}${unaffordable ? ' unaffordable' : ''}" ${action ? `data-action="${action}"` : ''}
+    ${disabled ? 'disabled' : ''} ${selected ? 'aria-pressed="true"' : ''} aria-label="${esc(card.name)}, cost ${card.cost}, ${esc(card.text)}">
     <div class="head"><div class="cname">${esc(card.name)}</div><div class="cost">${card.cost}</div></div>
-    <div class="art">${suitIcon(card.suit, size === 'big' ? 62 : 50)}
+    <div class="art">${artBadge(card.suit,
+      cardEmblem(card.id, card.suit, size === 'big' ? 46 : size === 'small' ? 27 : 40),
+      size === 'big' ? 80 : size === 'small' ? 42 : 66)}
       <div><div class="big-num">${headline}</div>
       <div style="font-size:12px;font-weight:900;letter-spacing:2px;text-align:center">${headlineLabel}</div></div></div>
-    <div class="ctype${key ? ' has-key' : ''}">${suit.name} · ${card.type}${key ? `<span class="key">${key}</span>` : ''}</div>
+    <div class="ctype${key ? ' has-key' : ''}">${suitIcon(card.suit, 15)} ${suit.name} · ${card.type}${key ? `<span class="key">${key}</span>` : ''}</div>
     <div class="ctext">${esc(card.text)}</div>
   </${tag}>`;
 }
@@ -129,7 +141,7 @@ export function showTitleAndMap(state) {
           <button class="btn" data-action="continue">${cleared ? '▶ Continue climb' : '▶ Begin the climb'}</button>
           <button class="btn ghost" data-action="new-run">↻ New run</button>
         </div>
-        <p style="font-size:14px;color:var(--muted)">Pick a glowing node. Keys 1–5 play cards, E ends turn, Esc opens the menu. Progress saves automatically.</p>
+        <p style="font-size:14px;color:var(--muted)">Pick a glowing node. Click or press 1–6 to select a card and preview its combo, click again or Enter to play it, E ends turn, Esc cancels / opens the menu. Progress saves automatically.</p>
       </div>
     </div>
     ${mapHTML(run)}
@@ -155,27 +167,83 @@ function floatersHTML(battle, target) {
     `<div class="floater ${f.kind}" style="margin-left:${(i - (list.length - 1) / 2) * 110}px">${esc(f.text)}</div>`).join('')}</div>`;
 }
 
+/** Targeting arc from the selected card to its target, drawn over the table. */
+function targetingArc(battle, preview) {
+  if (!preview) return '';
+  const count = battle.hand.length;
+  const w = count > 5 ? 158 : 184;
+  const total = count * w + (count - 1) * 10;
+  const fromX = 20 + (1050 - total) / 2 + w / 2 + preview.index * (w + 10);
+  const fromY = 552;
+  const [toX, toY] = preview.target === 'enemy' ? [432, 288] : [146, 196];
+  // Bow through the channel left of the preview bar so the arrow never crosses its text.
+  const c1x = Math.min(fromX - 130, 220);
+  return `<svg class="target-arc" viewBox="0 0 1280 800" preserveAspectRatio="none" aria-hidden="true">
+    <defs><marker id="arc-head" markerWidth="16" markerHeight="16" refX="11" refY="8" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 L16 8 L0 16 Z" fill="#ffc93c" stroke="#0b0e16" stroke-width="1.5"/></marker></defs>
+    <path d="M${fromX} ${fromY} C ${c1x} 462, 278 368, ${toX} ${toY}"
+      fill="none" stroke="#ffc93c" stroke-width="5" stroke-dasharray="13 9" stroke-linecap="round"
+      marker-end="url(#arc-head)" class="arc-line"/>
+    <circle cx="${fromX}" cy="${fromY}" r="9" fill="#ffc93c" stroke="#0b0e16" stroke-width="3"/>
+    <circle cx="${toX}" cy="${toY}" r="17" fill="none" stroke="#ffc93c" stroke-width="4" class="arc-ring"/>
+  </svg>`;
+}
+
+/** The preview bar: exact combo math + what the card does to the scouted NEXT. */
+function previewBarHTML(state, preview) {
+  const { battle } = state;
+  if (!preview) {
+    const lastSuit = battle.lastSuit ? SUITS[battle.lastSuit] : null;
+    return `<div class="preview-bar idle">
+      <div class="pv-main"><b>Select a card</b> <span>— click, hover, or press 1–${Math.max(1, battle.hand.length)} to preview its combo math before you commit.</span></div>
+      <div class="pv-counter">${lastSuit
+        ? `Last suit <b style="color:${lastSuit.color}">${lastSuit.name}</b> — a different suit combos <b>+3</b>${battle.lastSuit === 'tide' ? ', Tide → Ember <b>+5</b>' : ''}.`
+        : 'Chain <b>different suits</b> for Combo <b>+3</b> — Tide → Ember <b>+5</b>.'}</div>
+    </div>`;
+  }
+  const { card } = preview;
+  const suit = SUITS[card.suit];
+  return `<div class="preview-bar">
+    <div class="pv-main">
+      <span class="pv-name" style="color:${suit.color}">${esc(card.name)}</span>
+      <span class="pv-math">${esc(preview.mathLine)}</span>
+      ${preview.effects.length ? `<span class="pv-effects">${esc(preview.effects.join(' · '))}</span>` : ''}
+    </div>
+    <div class="pv-counter">◎ ${esc(preview.counterNote)}</div>
+    <div class="pv-actions">
+      <button class="btn pv-play" data-action="play-selected" ${preview.affordable ? '' : 'disabled'}>
+        ${preview.affordable ? `▶ PLAY · ${card.cost}⚡` : `NEED ${card.cost}⚡`}</button>
+      <button class="btn ghost pv-cancel" data-action="cancel-select">Esc</button>
+    </div>
+  </div>`;
+}
+
 export function showBattleScreen(state) {
   const { run, battle } = state;
   const enemy = ENEMIES[battle.enemyId];
   const node = NODE_BY_ID[battle.nodeId];
   const intent = currentIntent(battle);
   const intentCls = intent.kind === 'block' ? 'safe' : intent.kind === 'buff' ? 'buff' : '';
+  const selected = (state.selected != null && battle.hand[state.selected] && !battle.over) ? state.selected : null;
+  const preview = selected != null ? previewCard(run, battle, selected) : null;
   const hand = battle.hand.map((entry, i) => {
     const card = resolveCard(entry);
-    return cardHTML(entry, { key: i + 1, disabled: card.cost > battle.energy || !!battle.over, action: `play-${i}` });
+    return cardHTML(entry, {
+      key: i + 1, disabled: !!battle.over, action: `select-${i}`,
+      selected: i === selected, unaffordable: card.cost > battle.energy,
+    });
   }).join('');
   const lastSuit = battle.lastSuit ? SUITS[battle.lastSuit] : null;
   const revealed = revealedEnemyCards(battle);
   const revealedHTML = revealed.map((c) => `
-    <div class="enemy-card ${c.suit}">
-      <div class="ec-when">${c.when} · REVEALED</div>
+    <div class="enemy-card ${c.suit}${preview && c.when === 'NEXT' ? ' countered' : ''}">
+      <div class="ec-when">${c.when} · ${preview && c.when === 'NEXT' ? 'COUNTERED ◎' : 'REVEALED'}</div>
       <div class="ec-head"><span class="ec-name">${esc(c.name)}</span><span class="ec-cost">${c.cost}</span></div>
-      <div class="ec-art">${suitIcon(c.suit, 34)}<div><div class="ec-num">${esc(c.headline)}</div>
+      <div class="ec-art">${artBadge(c.suit, intentEmblem(c.kind, c.suit, 27), 44)}<div><div class="ec-num">${esc(c.headline)}</div>
         <div class="ec-label">${c.label}</div></div></div>
       <div class="ec-text">${esc(c.text)}</div>
     </div>`).join('');
-  return `<div class="stage">
+  return `<div class="stage battle-stage">
     ${hudHTML(state, `${actForColumn(node.col).name} · ${node.kind.toUpperCase()} · Turn ${battle.turn}`)}
     <div class="battle-main">
       <div class="panel fighter player-box">
@@ -191,15 +259,15 @@ export function showBattleScreen(state) {
         <div class="energy-row"><div class="energy-orb">${battle.energy}/${battle.maxEnergy}</div>
           <div class="energy-label">ENERGY<br><span>spend it or lose it</span></div></div>
         <div class="combo-meter">${lastSuit
-          ? `Last suit: <b style="color:${lastSuit.color}">${lastSuit.name}</b> — play a <b>different suit</b> for Combo <b>+3</b>${battle.lastSuit === 'tide' ? ', Tide → Ember <b>+5</b>!' : '.'}`
-          : 'Chain <b>different suits</b> for Combo <b>+3</b> — Tide → Ember <b>+5</b>.'}</div>
+          ? `Last suit: <b style="color:${lastSuit.color}">${lastSuit.name}</b> — different suit = Combo <b>+3</b>${battle.lastSuit === 'tide' ? ', Ember <b>+5</b>!' : '.'}`
+          : 'Different suits chain Combo <b>+3</b> · Tide → Ember <b>+5</b>'}</div>
       </div>
       <div class="fighter enemy-box">
         <div class="enemy-name">${esc(enemy.name)}</div>
         <div class="enemy-title">${esc(enemy.title)}${intent.phase2 ? ' · ENRAGED PHASE' : ''}</div>
-        <div class="intent ${intentCls}"><small>NEXT</small> ${esc(describeIntent(intent, battle.enemyStrength))}</div>
+        <div class="intent ${intentCls}"><small>NEXT</small> ${esc(describeIntent(intent, battle.enemyStrength, battle.weaken))}</div>
         <div class="enemy-stage">
-          <div class="${battle.shakeEnemy ? 'shake' : ''}">${portraitSVG(enemy.portrait, enemy.hue)}</div>
+          <div class="${battle.shakeEnemy ? 'shake' : ''}${preview?.target === 'enemy' ? ' targeted' : ''}">${portraitSVG(enemy.portrait, enemy.hue)}</div>
           <div class="enemy-hand">
             <div class="enemy-hand-label">${enemy.name.includes('Regent') ? "Regent's hand" : `${esc(enemy.name)}'s hand`} — scouted</div>
             <div class="enemy-cards">${revealedHTML}
@@ -223,18 +291,48 @@ export function showBattleScreen(state) {
         </div>
         <h3>RELICS</h3>
         ${relicRow(run)}
-        <div class="log-hint">Counter the revealed <b>NEXT</b> card.</div>
       </div>
     </div>
+    ${previewBarHTML(state, preview)}
     <div class="battle-bottom">
-      <div class="hand">${hand || '<p style="font-size:19px;color:var(--muted);padding:60px 0">Hand empty — end your turn.</p>'}</div>
+      <div class="hand${battle.hand.length > 5 ? ' six' : ''}">${hand || '<p style="font-size:19px;color:var(--muted);padding:60px 0">Hand empty — end your turn.</p>'}</div>
       <button class="btn end-turn" data-action="end-turn" ${battle.over ? 'disabled' : ''}>END TURN<small>press E · enemy acts next</small></button>
     </div>
+    ${targetingArc(battle, preview)}
     ${battle.over ? `<div class="banner"><div class="word ${battle.over === 'lost' ? 'lost' : ''}">${battle.over === 'won' ? 'VICTORY' : 'DEFEAT'}</div></div>` : ''}
   </div>`;
 }
 
 /* ---------------- reward / deckbuilding ---------------- */
+
+/** One line per owned relic: what it actually does, not just its name. */
+function relicEffectsHTML(run) {
+  if (!run.relics.length) return '<p class="relic-effect">No relics yet — fell an elite to claim one.</p>';
+  return run.relics.map((id) => {
+    const r = RELIC_BY_ID[id];
+    return `<p class="relic-effect"><b>${r.icon} ${esc(r.name)}</b><span>${esc(r.text)}</span></p>`;
+  }).join('');
+}
+
+/** Deck curve from the real deck: suit mix (combo fuel) and energy costs. */
+function deckCurveHTML(run) {
+  const cards = run.deck.map(resolveCard);
+  const maxSuit = Math.max(1, ...Object.keys(SUITS).map((s) => cards.filter((c) => c.suit === s).length));
+  const suitRows = Object.entries(SUITS).map(([id, s]) => {
+    const n = cards.filter((c) => c.suit === id).length;
+    return `<div class="curve-row">${suitIcon(id, 18)}<span class="curve-label" style="color:${s.color}">${s.name}</span>
+      <span class="curve-track"><span class="curve-fill" style="width:${(n / maxSuit) * 100}%;background:${s.color}"></span></span>
+      <b>${n}</b></div>`;
+  }).join('');
+  const costs = [0, 1, 2, 3].map((cost) => cards.filter((c) => c.cost === cost).length);
+  const maxCost = Math.max(1, ...costs);
+  const costCols = costs.map((n, cost) =>
+    `<div class="cost-col"><b>${n}</b><span class="cost-bar" style="height:${8 + (n / maxCost) * 44}px"></span><span>${cost}⚡</span></div>`).join('');
+  const avg = (cards.reduce((sum, c) => sum + c.cost, 0) / Math.max(1, cards.length)).toFixed(1);
+  return `<div class="curve-grid"><div>${suitRows}</div>
+    <div class="cost-curve">${costCols}</div></div>
+    <p class="curve-note">Avg cost ${avg}⚡ · ${cards.filter((c) => c.up).length} upgraded · mix suits to chain combos.</p>`;
+}
 
 export function showRewardScreen(state) {
   const { run, reward } = state;
@@ -254,6 +352,12 @@ export function showRewardScreen(state) {
           <button class="btn ghost" data-action="reward-skip">Skip — keep the deck lean</button>
         </div>
         <div class="scale-strip">♛ ELITE = RELIC &nbsp;·&nbsp; ◉ SHOP &nbsp;·&nbsp; ♨ REST +35% HP &nbsp;·&nbsp; ⚒ SMITH UPGRADE</div>
+        <div class="build-panels">
+          <div class="panel"><h3>YOUR RELICS · ${run.relics.length} — WHAT THEY DO</h3>
+            <div style="margin-top:8px">${relicEffectsHTML(run)}</div></div>
+          <div class="panel"><h3>DECK CURVE · ${run.deck.length} CARDS</h3>
+            <div style="margin-top:8px">${deckCurveHTML(run)}</div></div>
+        </div>
       </div>
       <div style="display:flex;flex-direction:column;gap:12px;min-height:0">
         <div class="panel">
@@ -452,10 +556,11 @@ export function showEndsScreen(state) {
           <div class="stat-box"><div class="n">${run.cleared.length}/14</div><div class="l">NODES</div></div>
           <div class="stat-box"><div class="n">${run.deck.length}</div><div class="l">DECK</div></div>
         </div>
-        <table class="ledger ends-ledger">${falls.length ? ledgerRows(falls)
+        <table class="ledger ends-ledger">${falls.length ? ledgerRows(falls.slice(-4))
           : '<tr><td>The court never took this challenger.</td><td class="res won">UNBOWED</td></tr>'}</table>
-        <h3 style="margin-top:12px">DECK THAT FELL</h3>
-        <div class="deck-grid" style="margin-top:8px">${run.deck.slice(0, 8).map(miniCardHTML).join('')}</div>
+        ${falls.length > 4 ? `<p class="end-note">Showing last 4 of ${falls.length} falls.</p>` : ''}
+        <h3 style="margin-top:12px">DECK THAT FELL · ALL ${run.deck.length} CARDS</h3>
+        <div class="deck-grid compact" style="margin-top:8px">${run.deck.map(miniCardHTML).join('')}</div>
         <p class="end-note">Rise again at full health — the ledger keeps the fall.</p>
       </div>
       <div class="panel end-panel victory-panel">
@@ -468,9 +573,10 @@ export function showEndsScreen(state) {
           <div class="stat-box"><div class="n">${run.stats.damageDealt}</div><div class="l">DAMAGE</div></div>
           <div class="stat-box"><div class="n">${run.stats.cardsPlayed}</div><div class="l">CARDS PLAYED</div></div>
         </div>
-        <table class="ledger ends-ledger">${wins.length ? ledgerRows(wins.slice(-6))
+        <h3>CAMPAIGN LEDGER · ${wins.length > 10 ? `LAST 10 OF ${wins.length} WINS` : `ALL ${wins.length} WINS`}</h3>
+        <table class="ledger ends-ledger compact-ledger">${wins.length ? ledgerRows(wins.slice(-10))
           : '<tr><td>No duel won yet.</td><td class="res lost">—</td></tr>'}</table>
-        <h3 style="margin-top:12px">RELICS CLAIMED</h3>
+        <h3 style="margin-top:10px">RELICS CLAIMED · ${run.relics.length}</h3>
         <div style="margin-top:8px">${relicRow(run)}</div>
         <p class="end-note">14 duels · 36 cards · 12 relics · 4 suit schools · 3 acts.</p>
       </div>
@@ -496,7 +602,7 @@ export function renderApp(root, state) {
       <h2>ASHEN COURT</h2>
       <p>Counter the telegraphed intent. Chain different suits for Court Combo +3 (Tide → Ember +5).
       Burn ticks, Weaken softens attacks, Expose makes hits land half again as hard.</p>
-      <p><b>Keys:</b> 1–6 play a card · E / Enter end turn · Esc menu</p>
+      <p><b>Keys:</b> 1–6 select a card (preview shows the combo math) · Enter or click again plays it · E end turn · Esc cancel / menu</p>
       <button class="btn" data-action="menu-close">Resume</button>
       <button class="btn ghost" data-action="to-map">Campaign map</button>
       <button class="btn ghost" data-action="new-run">Abandon run — start over</button>

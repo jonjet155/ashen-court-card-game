@@ -12,8 +12,11 @@ Entry for the make.fun competition: https://make.fun/c/best-card-game-20261218-0
 
 ## How to play
 
-- Each turn you draw 5 cards and get 3 energy. Click a card (or press `1`–`6`) to play
-  it; press `E` / Enter or **END TURN** to let the enemy act.
+- Each turn you draw 5 cards and get 3 energy. Click, hover, or press `1`–`6` to
+  **select** a card: it lifts, a targeting arc points at its target, and the preview
+  bar shows the exact combo math (base + combo + relics, ×1.5 under Expose) and what
+  the card does to the enemy's revealed `NEXT` card. Click again, press Enter, or hit
+  **PLAY** to play it; `Esc` cancels the selection; `E` or **END TURN** lets the enemy act.
 - The enemy's hand is **scouted**: its next two cards lie face-up beside its portrait
   (name, suit, cost and value readable — `NEXT` and `THEN`), the rest face-down.
   Every hand you play is a counter-play decision against cards you can see coming.
@@ -49,9 +52,10 @@ Screenshot staging (deterministic): `?shot=battle`, `?shot=map`, `?shot=deckbuil
 | `game/src/cards.js` | 36 cards, 4 suits, 12 relics, reward drafting |
 | `game/src/campaign.js` | the 14-node, 3-act campaign map |
 | `game/src/enemy.js` | 11 guardians and their telegraphed intent patterns |
-| `game/src/battle.js` | pure duel/run logic: combos, statuses, rewards, shop |
+| `game/src/battle.js` | pure duel/run logic: combos, statuses, rewards, shop, card preview math |
 | `game/src/render.js` | every screen: title+map, duel table, reward, shop, victory, defeat |
-| `game/src/art.js` | code-drawn SVG suit shapes and guardian portraits |
+| `game/src/art.js` | code-drawn SVG suit shapes, per-card emblems, guardian portraits |
+| `test/preview-bot.mjs` | bot test: preview math equals played outcome for every card |
 | `game/src/audio.js` | procedural WebAudio effects |
 | `game/src/save.js` | saved-build persistence in localStorage |
 | `game/src/shots.js` | deterministic staged states for screenshots |

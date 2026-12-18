@@ -20,7 +20,7 @@ const saved = loadSavedBuild();
 let state = {
   screen: 'map',
   run: saved?.run || createRun(seed),
-  battle: null, reward: null, shopItems: null, pendingNode: null,
+  battle: null, reward: null, shopItems: null, pendingNode: null, selected: null, selectedVia: null,
   menuOpen: false, toast: null, muted: false, hasSave: !!saved,
 };
 
@@ -55,6 +55,7 @@ function enterNode(nodeId) {
   else if (node.kind === 'shop') { state.shopItems = shopStock(rng, state.run); state.screen = 'shop'; }
   else {
     state.battle = startBattle(state.run, nodeId, rng);
+    clearSelection();
     state.screen = 'battle';
     sfx.deal();
   }
@@ -85,11 +86,36 @@ function finishBattleIfOver() {
   return true;
 }
 
+let suppressHoverUntil = 0;
+function clearSelection() {
+  state.selected = null;
+  state.selectedVia = null;
+  // The redraw puts a fresh card under the stationary cursor; don't let the
+  // resulting pointerover instantly reselect what the player just cancelled.
+  suppressHoverUntil = Date.now() + 700;
+}
+
+/**
+ * Select a hand card to preview it; selecting the same card again plays it.
+ * A hover selection is passive: the first click/keypress on a hover-selected
+ * card only confirms the selection, the second one plays it.
+ */
+function doSelectCard(index, via = 'click') {
+  if (state.screen !== 'battle' || state.menuOpen || state.battle.over) return;
+  if (!state.battle.hand[index]) return;
+  if (state.selected === index && state.selectedVia !== 'hover') { doPlayCard(index); return; }
+  state.selected = index;
+  state.selectedVia = via;
+  sfx.click();
+  draw();
+}
+
 function doPlayCard(index) {
   if (state.screen !== 'battle' || state.menuOpen) return;
   const before = state.battle.enemyHp;
   const result = playCard(state.run, state.battle, index, rng);
   if (!result.ok) { toast(result.reason === 'not enough energy' ? 'Not enough energy for that card.' : 'That card cannot be played now.'); return; }
+  clearSelection();
   if (state.battle.floaters.some((f) => f.kind === 'combo')) sfx.combo();
   else if (state.battle.enemyHp < before) sfx.hit();
   else if (result.card.block) sfx.block();
@@ -101,6 +127,7 @@ function doPlayCard(index) {
 
 function doEndTurn() {
   if (state.screen !== 'battle' || state.menuOpen || state.battle.over) return;
+  clearSelection();
   const hpBefore = state.run.hp;
   endTurn(state.run, state.battle, rng);
   if (state.run.hp < hpBefore) sfx.hurt(); else sfx.turn();
@@ -118,6 +145,8 @@ const actions = {
   },
   'node': (el) => enterNode(el.dataset.id),
   'end-turn': doEndTurn,
+  'play-selected': () => { if (state.selected != null) doPlayCard(state.selected); },
+  'cancel-select': () => { clearSelection(); draw(); },
   'reward-skip': () => { state.reward = null; state.screen = 'map'; persist(); sfx.click(); draw(); },
   'leave-shop': () => {
     if (!state.run.cleared.includes(state.pendingNode)) {
@@ -153,7 +182,7 @@ root.addEventListener('click', (event) => {
   const el = event.target.closest('[data-action]');
   if (!el || el.disabled) return;
   const action = el.dataset.action;
-  if (action.startsWith('play-')) return doPlayCard(Number(action.slice(5)));
+  if (action.startsWith('select-')) return doSelectCard(Number(action.slice(7)));
   if (action.startsWith('reward-') && action !== 'reward-skip') {
     const entry = state.reward.cards[Number(action.slice(7))];
     if (entry) { state.run.deck.push({ ...entry }); sfx.coin(); }
@@ -175,12 +204,36 @@ root.addEventListener('click', (event) => {
   actions[action]?.(el);
 });
 
+// Hovering a hand card selects it for preview (click / Enter then plays it).
+root.addEventListener('pointerover', (event) => {
+  if (state.screen !== 'battle' || state.menuOpen || state.battle?.over) return;
+  if (Date.now() < suppressHoverUntil) return;
+  const el = event.target.closest('[data-action^="select-"]');
+  if (!el) return;
+  const index = Number(el.dataset.action.slice(7));
+  if (index !== state.selected && state.battle.hand[index]) {
+    state.selected = index;
+    state.selectedVia = 'hover';
+    draw();
+  }
+});
+
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') { state.menuOpen = !state.menuOpen; draw(); return; }
+  if (event.key === 'Escape') {
+    // Esc first cancels a selection; with nothing selected it toggles the menu.
+    if (!state.menuOpen && state.screen === 'battle' && state.selected != null) {
+      clearSelection(); draw(); return;
+    }
+    state.menuOpen = !state.menuOpen; draw(); return;
+  }
   if (state.menuOpen) return;
   if (state.screen === 'battle') {
-    if (/^[1-6]$/.test(event.key)) doPlayCard(Number(event.key) - 1);
-    else if (event.key === 'e' || event.key === 'E' || event.key === 'Enter') doEndTurn();
+    if (/^[1-6]$/.test(event.key)) doSelectCard(Number(event.key) - 1, 'key');
+    else if (event.key === 'Enter') {
+      event.preventDefault(); // don't also activate the focused card button
+      if (state.selected != null) doPlayCard(state.selected);
+      else doEndTurn();
+    } else if (event.key === 'e' || event.key === 'E') doEndTurn();
   }
 });
 

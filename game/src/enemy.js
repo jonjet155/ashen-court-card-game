@@ -62,22 +62,27 @@ const INTENT_CARD = {
   burn:   { name: 'Cinder Brand', suit: 'ember', cost: 1, label: 'BURN' },
 };
 
-export function intentCard(intent, strength = 0, when = 'NEXT') {
+export function intentCard(intent, strength = 0, when = 'NEXT', weaken = 0) {
   const meta = INTENT_CARD[intent.kind];
+  // Weaken already on the enemy cuts its attacks by 25% — the scouted card shows
+  // the number that will actually land, not the unweakened print value.
+  const hit = weaken > 0 ? Math.floor((intent.amt + strength) * 0.75) : intent.amt + strength;
+  const weakenedNote = weaken > 0 && (intent.kind === 'attack' || intent.kind === 'multi') ? ' (Weakened)' : '';
   let headline; let text;
-  if (intent.kind === 'attack') { headline = `${intent.amt + strength}`; text = `Deal ${intent.amt + strength} to you.`; }
-  else if (intent.kind === 'multi') { headline = `${intent.hits}×${intent.amt + strength}`; text = `${intent.amt + strength} damage, ${intent.hits} times.`; }
+  if (intent.kind === 'attack') { headline = `${hit}`; text = `Deal ${hit} to you.${weakenedNote}`; }
+  else if (intent.kind === 'multi') { headline = `${intent.hits}×${hit}`; text = `${hit} dmg ×${intent.hits}.${weakenedNote}`; }
   else if (intent.kind === 'block') { headline = `${intent.amt}`; text = `Gain ${intent.amt} Block.`; }
-  else if (intent.kind === 'buff') { headline = `+${intent.amt}`; text = `Gain +${intent.amt} Strength.`; }
+  else if (intent.kind === 'buff') { headline = `+${intent.amt}`; text = `Gain +${intent.amt} STR.`; }
   else if (intent.kind === 'debuff') { headline = `${intent.amt}`; text = `Weaken you ${intent.amt}.`; }
   else { headline = `${intent.amt}`; text = `Apply ${intent.amt} Burn to you.`; }
-  return { ...meta, headline, text, when };
+  return { ...meta, headline, text, when, kind: intent.kind };
 }
 
-export function describeIntent(intent, strength = 0) {
+export function describeIntent(intent, strength = 0, weaken = 0) {
   const meta = INTENT_META[intent.kind];
-  if (intent.kind === 'attack') return `${meta.icon} Attack ${intent.amt + strength}`;
-  if (intent.kind === 'multi') return `${meta.icon} ${intent.hits}×${intent.amt + strength}`;
+  const hit = weaken > 0 ? Math.floor((intent.amt + strength) * 0.75) : intent.amt + strength;
+  if (intent.kind === 'attack') return `${meta.icon} Attack ${hit}`;
+  if (intent.kind === 'multi') return `${meta.icon} ${intent.hits}×${hit}`;
   if (intent.kind === 'block') return `${meta.icon} Block ${intent.amt}`;
   if (intent.kind === 'buff') return `${meta.icon} +${intent.amt} Strength`;
   if (intent.kind === 'debuff') return `${meta.icon} Weaken you ${intent.amt}`;

@@ -75,6 +75,8 @@ export function revealedEnemyCards(battle) {
     telegraphIntent(battle.enemyId, battle.intentIndex + offset, battle.enemyHp, battle.enemyMaxHp),
     battle.enemyStrength,
     offset === 0 ? 'NEXT' : 'THEN',
+    // Weaken decays after the NEXT intent resolves, so THEN sees one stack less.
+    Math.max(0, battle.weaken - offset),
   ));
 }
 
@@ -108,6 +110,105 @@ export function comboBonus(battle, card) {
     return { dmg: card.dmg ? 3 : 0, block: card.dmg ? 0 : 3, label: 'Court Combo +3' };
   }
   return { dmg: 0, block: 0, label: null };
+}
+
+/**
+ * Preview hand[index] without mutating anything: the exact math playCard will
+ * apply — base, suit combo, relic bonuses, Expose multiplier, enemy Block —
+ * plus what the card does to the scouted NEXT intent (Weaken cuts it, Block
+ * covers it, lethal ends the duel before it fires). Render shows this; the
+ * bot test asserts preview == outcome for every card in varied states.
+ */
+export function previewCard(run, battle, index) {
+  const entry = battle.hand[index];
+  if (!entry) return null;
+  const card = resolveCard(entry);
+  const combo = comboBonus(battle, card);
+  const locket = hasRelic(run, 'combo-locket') && combo.label ? 3 : 0;
+  const blade = card.dmg && hasRelic(run, 'ashen-blade') ? 2 : 0;
+  const subtotal = card.dmg ? card.dmg + combo.dmg + locket + blade : 0;
+  const gross = battle.expose > 0 ? Math.round(subtotal * 1.5) : subtotal;
+  const blockedByEnemy = Math.min(battle.enemyBlock, gross);
+  const dealt = gross - blockedByEnemy;
+  const comboBlock = !card.dmg && combo.block ? combo.block + locket : 0;
+  const fan = card.block && hasRelic(run, 'iron-fan') ? 3 : 0;
+  const blockGain = (card.block || 0) + fan + comboBlock;
+  const weakenAfter = battle.weaken + (card.weaken || 0);
+  const intent = currentIntent(battle);
+  const hits = intent.kind === 'multi' ? intent.hits : 1;
+  const perHit = (weaken) => {
+    if (intent.kind !== 'attack' && intent.kind !== 'multi') return 0;
+    const raw = intent.amt + battle.enemyStrength;
+    return weaken > 0 ? Math.floor(raw * 0.75) : raw;
+  };
+  const incomingBefore = perHit(battle.weaken) * hits;
+  const incomingAfter = perHit(weakenAfter) * hits;
+  const blockAfter = battle.block + blockGain;
+  const kills = dealt >= battle.enemyHp && dealt > 0;
+  const nextLabel = describeIntent(intent, battle.enemyStrength, battle.weaken);
+
+  const comboShort = combo.label?.includes('surge') ? 'surge'
+    : combo.label?.includes('Same-suit') ? 'same-suit flow' : 'Court Combo';
+  let mathLine;
+  if (card.dmg) {
+    const parts = [`${card.dmg} base`];
+    if (combo.dmg) parts.push(`+${combo.dmg} ${comboShort}`);
+    if (locket) parts.push(`+${locket} locket`);
+    if (blade) parts.push(`+${blade} blade`);
+    mathLine = parts.join(' ');
+    if (parts.length > 1) mathLine += ` = ${subtotal}`;
+    if (battle.expose > 0) mathLine += ` ×1.5 Expose = ${gross}`;
+    if (blockedByEnemy > 0) mathLine += ` − ${blockedByEnemy} Block`;
+    mathLine += ` → ${dealt} DMG`;
+  } else if (blockGain) {
+    const parts = [`${card.block || 0} Block`];
+    if (comboBlock) parts.push(`+${comboBlock} ${comboShort}`);
+    if (fan) parts.push(`+${fan} Iron Fan`);
+    mathLine = parts.join(' ') + (parts.length > 1 ? ` = ${blockGain} Block` : '');
+    mathLine += ` (you will hold ${blockAfter})`;
+  } else {
+    mathLine = card.text;
+  }
+
+  const effects = [];
+  if (card.burn) effects.push(`+${card.burn} Burn`);
+  if (card.weaken) effects.push(`+${card.weaken} Weaken`);
+  if (card.expose) effects.push(`+${card.expose} Expose`);
+  if (card.draw) effects.push(`draw ${card.draw}`);
+  if (card.energy) effects.push(`+${card.energy} Energy`);
+  if (card.heal) effects.push(`heal ${Math.min(card.heal, run.maxHp - run.hp)}`);
+  if (card.gold) effects.push(`+${card.gold} gold`);
+  if (card.dmgSelf) effects.push(`−${card.dmgSelf} HP pact`);
+
+  let counterNote;
+  if (kills) counterNote = `Lethal — NEXT (${nextLabel}) never fires.`;
+  else if (intent.kind === 'attack' || intent.kind === 'multi') {
+    const through = Math.max(0, incomingAfter - blockAfter);
+    if (blockAfter >= incomingAfter && incomingAfter > 0) {
+      counterNote = `Counters NEXT ${nextLabel}: Block ${blockAfter} covers all ${incomingAfter}.`;
+    } else if (card.weaken && incomingAfter < incomingBefore) {
+      counterNote = `Counters NEXT: Weaken cuts ${incomingBefore} → ${incomingAfter}; ${through} gets through Block ${blockAfter}.`;
+    } else {
+      counterNote = `NEXT ${nextLabel} = ${incomingAfter} incoming; Block ${blockAfter} leaves ${through} through.`;
+    }
+  } else if (intent.kind === 'block') {
+    counterNote = card.dmg ? `Hit now — NEXT (${nextLabel}) lands after your turn.` : `NEXT is ${nextLabel}; build for the turn after.`;
+  } else if (intent.kind === 'buff') {
+    counterNote = `NEXT ${nextLabel} — race it down before it grows.`;
+  } else {
+    counterNote = `NEXT is ${nextLabel} — answer it or outrace it.`;
+  }
+
+  return {
+    index, card, combo, locket, blade, fan, comboBlock,
+    affordable: card.cost <= battle.energy && !battle.over,
+    energyAfter: battle.energy - card.cost + (card.energy || 0),
+    base: card.dmg || 0, subtotal, gross, blockedByEnemy, dealt,
+    enemyHpAfter: Math.max(0, battle.enemyHp - dealt), kills,
+    blockGain, blockAfter, weakenAfter, intent, nextLabel,
+    incomingBefore, incomingAfter, mathLine, effects, counterNote,
+    target: (card.dmg || card.burn || card.weaken || card.expose) ? 'enemy' : 'self',
+  };
 }
 
 function damageEnemy(run, battle, amount, sourceLabel) {
@@ -148,6 +249,9 @@ export function playCard(run, battle, index, rng) {
   if (!entry) return { ok: false, reason: 'no such card' };
   const card = resolveCard(entry);
   if (card.cost > battle.energy) return { ok: false, reason: 'not enough energy' };
+  // The preview computed before any mutation IS the resolution math — what the
+  // player read in the preview bar is exactly what lands below.
+  const preview = previewCard(run, battle, index);
 
   battle.energy -= card.cost;
   battle.hand.splice(index, 1);
@@ -156,21 +260,19 @@ export function playCard(run, battle, index, rng) {
   battle.floaters = [];
   battle.shakeEnemy = false; battle.shakePlayer = false;
 
-  const combo = comboBonus(battle, card);
-  const locket = hasRelic(run, 'combo-locket') && combo.label ? 3 : 0;
+  const { combo, locket } = preview;
   if (combo.label) {
     battle.log.push(`${combo.label}${locket ? ' (+3 locket)' : ''}!`);
     battle.floaters.push({ target: 'enemy', text: 'COMBO', kind: 'combo' });
   }
 
   if (card.dmg) {
-    const total = card.dmg + combo.dmg + locket + (hasRelic(run, 'ashen-blade') ? 2 : 0);
-    damageEnemy(run, battle, total, `${card.name} hits for {dmg}.`);
-  } else if (combo.block) {
-    battle.block += combo.block + locket;
+    damageEnemy(run, battle, preview.subtotal, `${card.name} hits for {dmg}.`);
+  } else if (preview.comboBlock) {
+    battle.block += preview.comboBlock;
   }
   if (card.block) {
-    const gained = card.block + (hasRelic(run, 'iron-fan') ? 3 : 0);
+    const gained = card.block + preview.fan;
     battle.block += gained;
     battle.log.push(`${card.name}: +${gained} Block.`);
     battle.floaters.push({ target: 'player', text: `+${gained} ▣`, kind: 'block' });
@@ -190,7 +292,7 @@ export function playCard(run, battle, index, rng) {
 
   battle.lastSuit = card.suit;
   checkBattleEnd(run, battle);
-  return { ok: true, card };
+  return { ok: true, card, preview };
 }
 
 function checkBattleEnd(run, battle) {
@@ -215,7 +317,7 @@ export function endTurn(run, battle, rng) {
 
   const intent = currentIntent(battle);
   const enemy = ENEMIES[battle.enemyId];
-  battle.log.push(`${enemy.name}: ${describeIntent(intent, battle.enemyStrength)}.`);
+  battle.log.push(`${enemy.name}: ${describeIntent(intent, battle.enemyStrength, battle.weaken)}.`);
   const weakened = (amt) => (battle.weaken > 0 ? Math.floor(amt * 0.75) : amt);
   if (intent.kind === 'attack') {
     damagePlayer(run, battle, weakened(intent.amt + battle.enemyStrength), `You take {dmg} damage.`);
